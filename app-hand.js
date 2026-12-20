@@ -16,53 +16,57 @@
     return { cur, sav: PAID_TO_F().map(([k, l]) => ['in:' + k, l]) };
   }
   const incomeDestDefault = () => { const d = incomeDests(); return (d.cur[0] || d.sav[0] || ['live:SG'])[0]; };
-  // ---------- the entry sheet: spending, income, balance only; any account; either sign; editable ----------
-  // ui.pre holds what an edit pre-fills (and { edit: { t, id } } while editing); ui.qneg flips the sign (refund / reversal / take out); ui.pwin marks income as a one-off windfall
+  // ---------- the entry sheet: one form, money going From somewhere To somewhere ----------
+  // "Outside" is anywhere that is not one of your accounts. From an account to Outside is spending; from Outside to an account is income (or a refund, or a balance-only top-up);
+  // between two of your accounts is a move. ui.ef = { from, to, cat, counts }; ui.pre holds what the fields show (and { edit: { t, id } } while editing).
   const P = () => ui.pre || {};
-  const negBtn = (label) => `<button type="button" class="btn-sm q-neg ${ui.qneg ? 'on' : ''}" data-act="q-neg" aria-pressed="${!!ui.qneg}" title="Flip the sign">${ui.qneg ? '− ' : '+ '}${label}</button>`;
-  const amtBox = (id) => `<label class="q-amt"><span class="sr">Amount in euros</span><span class="q-eur">€</span><input id="${id}" class="inp num" inputmode="decimal" placeholder="0" value="${esc(P().amt != null ? P().amt : '')}" required></label>`;
-  const dateBox = (id) => `<input id="${id}" class="inp" type="date" value="${esc(P().date || D.today)}" aria-label="Date">`;
-  const goBtn = (l) => `<button class="btn q-go" type="submit">${icon(P().edit ? 'check' : 'plus', 'sm')} ${P().edit ? 'Save' : l}</button>`;
-  const allDests = () => { const d = incomeDests(); return [...d.cur, ...d.sav]; };
-  function spendForm(hand) {
-    const FX = typeof FLEX !== 'undefined' ? FLEX : []; const more = spendCatsAll().filter((c) => !FX.includes(c) && c !== 'Between my accounts');
-    const opts = [['', 'Card, as usual'], ['card:Revolut', 'Revolut'], ['card:Trade Republic', 'Trade Republic']].concat(hand.map((a) => [a.key, acctNm(a)]));
-    return `<form id="q-form" class="qadd" autocomplete="off">${amtBox('q-amt')}${negBtn('Refund')}
-      <div class="q-cats" role="group" aria-label="Category">${FX.map((c) => `<button type="button" class="q-cat ${ui.qcat === c ? 'on' : ''}" data-act="q-cat" data-v="${esc(c)}" aria-pressed="${ui.qcat === c}">${esc(SHORT_CAT[c] || c)}</button>`).join('')}</div>
-      <select id="q-cat2" class="sel inp" aria-label="Other category"><option value="">Other category…</option>${more.map((c) => `<option ${ui.qcat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <input id="q-merchant" class="inp" placeholder="Where" aria-label="Where (optional)" value="${esc(P().merchant || '')}">
-      <select id="q-from" class="sel inp" aria-label="Paid from">${opts.map(([v, l]) => `<option value="${esc(v)}" ${(ui.qfrom || '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-      ${dateBox('q-date')}${goBtn('Add')}</form>`;
+  const BANK_KEY = { 'live:SG': 'sg', 'live:REV': 'rev', 'live:TR': 'tr' };
+  const BANK_CARD = { 'live:SG': '', 'live:REV': 'card:Revolut', 'live:TR': 'card:Trade Republic' };
+  function acctList() { const d = incomeDests(); return d.cur.map(([v, n]) => ({ v, n, g: v.startsWith('hand:') ? 'Cash in hand' : 'Bank' })).concat(d.sav.map(([v, n]) => ({ v, n, g: 'Savings and investments' }))); }
+  const acctName = (v) => (v === 'out' ? 'Outside' : ((acctList().find((x) => x.v === v) || {}).n || v));
+  const isIn = (v) => String(v).startsWith('in:'), isHandV = (v) => String(v).startsWith('hand:'), isBank = (v) => String(v).startsWith('live:');
+  function toChoices(from) { const A = acctList(); if (from === 'out') return A; if (isIn(from)) return []; return A.filter((x) => x.v !== from && !isIn(x.v) && !(isBank(from) && isBank(x.v))); }
+  function efState() {
+    const A = acctList(); const ef = ui.ef || (ui.ef = { from: (A.find((x) => isBank(x.v)) || A[0] || { v: 'out' }).v, to: 'out', cat: '', counts: 'income' });
+    if (ef.from !== 'out' && !A.some((x) => x.v === ef.from)) ef.from = 'out';
+    if (ef.to !== 'out' && !A.some((x) => x.v === ef.to)) ef.to = 'out';
+    if (ef.from === 'out' && ef.to === 'out') ef.to = (A[0] || { v: 'out' }).v;
+    if (ef.from !== 'out') { const ok = [{ v: 'out' }].concat(toChoices(ef.from)); if (!ok.some((x) => x.v === ef.to)) ef.to = 'out'; }
+    const k = efKind(ef); if (k === 'spend' && ef.cat && C.catGroup(ef.cat) === 'in') ef.cat = ''; if (k !== 'spend' && k !== 'income' && k !== 'refund') ef.cat = '';
+    if (ef.counts === 'none' && ef.to && isBank(ef.to)) ef.counts = 'income';
+    return ef;
   }
-  function incomeForm() {
-    const d = incomeDests(); const all = allDests(); const sel = ui.pito && all.some((x) => x[0] === ui.pito) ? ui.pito : incomeDestDefault(); ui.pito = sel;
-    const cats = incCats(); const cat = cats.includes(ui.pcat) ? ui.pcat : cats[0] || 'Other income & refunds'; ui.pcat = cat;
-    const opt = (l) => l.map(([v, n]) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(n)}</option>`).join('');
-    return `<form id="pi-form" class="qadd" autocomplete="off">${amtBox('pi-amt')}${negBtn('Reversal')}
-      <select id="pi-cat" class="sel inp" aria-label="Income category">${cats.map((c) => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <div class="seg-ctl" role="group" aria-label="Counts as"><button type="button" class="${ui.pwin ? '' : 'on'}" data-act="p-win" data-v="0" aria-pressed="${!ui.pwin}">Regular</button><button type="button" class="${ui.pwin ? 'on' : ''}" data-act="p-win" data-v="1" aria-pressed="${!!ui.pwin}">One-off windfall</button></div>
-      <select id="pi-to" class="sel inp" aria-label="Received in">${d.cur.length ? `<optgroup label="Current accounts and cash">${opt(d.cur)}</optgroup>` : ''}${d.sav.length ? `<optgroup label="Savings and investments">${opt(d.sav)}</optgroup>` : ''}</select>
-      <input id="pi-name" class="inp" placeholder="What, e.g. Birthday gift" aria-label="What" value="${esc(P().name || '')}">
-      ${dateBox('pi-date')}${goBtn('Add')}
-      <p class="sm muted">${ui.pwin ? 'Counts in Money in, but not in your saving rate or usual month.' : 'Counts in Money in and in your saving rate.'}</p></form>`;
+  function efKind(ef) {
+    if (ef.from === 'out') return ef.cat && C.catGroup(ef.cat) !== 'in' && ef.counts !== 'none' ? 'refund' : ef.counts === 'none' ? 'none' : 'income';
+    if (ef.to === 'out') return isIn(ef.from) ? 'takeout' : 'spend';
+    return 'move';
   }
-  // balance only: an adjustment on a cash account, a move between two, or money from outside into savings or investments. Never Money in, Left over or the saving rate.
-  function balanceForm(hand) {
-    const d = incomeDests(); const accts = hand.map((a) => ['hand:' + a.key, acctNm(a)]).concat(d.sav); const sel = accts.some((x) => x[0] === ui.bacct) ? ui.bacct : (accts[0] || [''])[0]; ui.bacct = sel;
-    const isHand = sel.startsWith('hand:'); const key = sel.slice(sel.indexOf(':') + 1); const others = hand.filter((a) => a.key !== key); const cp = others.some((a) => a.key === ui.bcp) ? ui.bcp : '';
-    const recent = Object.values(S.live || {}).filter((e) => e.hand && ((e.kind === 'move' && e.amt > 0) || e.kind === 'adjust')).concat(Object.values((S.overrides || {}).paidIn || {}).filter((e) => e.noIncome)).sort((a, b) => b.date.localeCompare(a.date) || (b.at || 0) - (a.at || 0)).slice(0, 6);
-    const line = (e) => { const pi = !e.hand; const an = pi ? ((PAID_TO_F().find(([k]) => k === e.to) || [0, e.to])[1]) : acctNm(acct(e.acct)); const fr = e.kind === 'move' && e.from ? acct(e.from) : null;
-      const txt = e.kind === 'move' ? `${eur(e.amt, 2)} ${fr ? 'from ' + acctNm(fr) + ' ' : ''}to ${an}` : `${e.amt < 0 ? '−' : '+'}${eur(Math.abs(e.amt), 2)} ${pi ? 'outside money, ' : 'adjustment, '}${an}`;
-      return `<li><span class="grow">${esc(fmtDate(e.date))}: ${esc(txt)}${e.name ? ' · ' + esc(e.name) : ''}</span><button type="button" class="btn-x" data-act="${pi ? 'pi-edit' : 'entry-edit'}" data-v="${esc(e.id)}" aria-label="Edit">${icon('edit', 'sm')}</button><button type="button" class="btn-x ${ui.armed === e.id ? 'armed' : ''}" data-act="${pi ? 'pi-del' : 'live-del'}" data-v="${esc(e.id)}" aria-label="Delete">${ui.armed === e.id ? 'Delete?' : icon('x', 'sm')}</button></li>`; };
-    if (!accts.length) return '<p class="muted sm">Add a cash account kept “by hand” in Settings, or a savings or investment account, to use this.</p>';
-    return `<form id="bal-form" class="qadd" autocomplete="off">${amtBox('bal-amt')}${negBtn('Take out')}
-      <select id="bal-acct" class="sel inp" aria-label="Account">${hand.length ? `<optgroup label="Cash kept by hand">${hand.map((a) => `<option value="hand:${a.key}" ${sel === 'hand:' + a.key ? 'selected' : ''}>${esc(acctNm(a))}</option>`).join('')}</optgroup>` : ''}${d.sav.length ? `<optgroup label="Savings and investments">${d.sav.map(([v, n]) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>` : ''}</select>
-      ${isHand && others.length ? `<select id="bal-cp" class="sel inp" aria-label="Other side"><option value="">Adjustment, no other account</option>${others.map((a) => `<option value="${a.key}" ${cp === a.key ? 'selected' : ''}>${ui.qneg ? 'To' : 'From'} ${esc(acctNm(a))}</option>`).join('')}</select>` : ''}
-      <input id="bal-name" class="inp" placeholder="Note, e.g. cash found" aria-label="Note" value="${esc(P().name || '')}">
-      ${dateBox('bal-date')}${goBtn('Add')}
-      <p class="sm muted">${isHand ? (cp ? 'Moves money between your two accounts. Nothing in Money in or Costs.' : 'Changes this account’s balance only. Nothing in Money in, Costs or your saving rate.') : 'Money that came from outside what the ledger tracks. It raises this account but is not income, so it stays out of Money in and your saving rate.'}</p></form>
-      ${recent.length ? `<ul class="simple sm mt">${recent.map(line).join('')}</ul>` : ''}`;
+  const SUMMARY = { spend: 'Spending. Counts in your costs.', refund: 'Refund. Lowers that category’s spending.', income: '', none: 'Balance only. Not in Money in, Left over or your saving rate.', takeout: 'Balance only. Not in your costs.', move: 'A move between your accounts. Not in the month.' };
+  function summaryLine(ef) { const k = efKind(ef); if (k === 'income') return ef.counts === 'oneoff' ? 'In Money in and Left over, left out of your saving rate.' : 'Counts in Money in and in your saving rate.'; if (k === 'move' && (isBank(ef.from) || isBank(ef.to))) return SUMMARY.move + ' If cash withdrawals are already set up in Settings, skip this.'; return SUMMARY[k]; }
+  const optHtml = (list, sel) => list.map((x) => `<option value="${esc(x.v)}" ${sel === x.v ? 'selected' : ''}>${esc(x.n)}</option>`).join('');
+  const grouped = (list, sel) => { const gs = []; list.forEach((x) => { let g = gs.find((y) => y[0] === x.g); if (!g) gs.push(g = [x.g, []]); g[1].push(x); }); return gs.map(([g, l]) => `<optgroup label="${esc(g)}">${optHtml(l, sel)}</optgroup>`).join(''); };
+  const row = (label, inner, id) => `<label class="er"><span class="er-l">${label}</span><span class="er-v">${inner}</span></label>`;
+  function entryForm() {
+    const ef = efState(); const A = acctList(); const k = efKind(ef); const ed = !!P().edit;
+    if (!A.length) return '<p class="muted sm">Add an account in Settings to log entries.</p>';
+    const fromSel = `<select id="e-from" aria-label="From"><option value="out" ${ef.from === 'out' ? 'selected' : ''}>Outside</option>${grouped(A, ef.from)}</select>`;
+    const tc = toChoices(ef.from); const toSel = `<select id="e-to" aria-label="To">${ef.from === 'out' ? '' : `<option value="out" ${ef.to === 'out' ? 'selected' : ''}>Outside</option>`}${grouped(tc, ef.to)}</select>`;
+    let forRow = '';
+    if (k === 'spend') { const cats = spendCatsAll().filter((c) => c !== 'Between my accounts'); forRow = row('For', `<select id="e-cat" aria-label="Category"><option value="">Guess from the note</option>${cats.map((c) => `<option ${ef.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`); }
+    else if (k === 'income' || k === 'refund') { const ic = incCats(); const cur = ef.cat || ic[0] || 'Other income & refunds'; const rf = isIn(ef.to) ? [] : spendCatsAll().filter((c) => c !== 'Between my accounts');
+      forRow = row('For', `<select id="e-cat" aria-label="Category"><optgroup label="Income">${ic.map((c) => `<option ${cur === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>${rf.length ? `<optgroup label="Refund of">${rf.map((c) => `<option ${cur === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>` : ''}</select>`); }
+    const showCounts = ef.from === 'out' && k !== 'refund'; const cnt = [['income', 'Income'], ['oneoff', 'One-off']].concat(isBank(ef.to) ? [] : [['none', 'None']]);
+    const counts = showCounts ? `<div class="er"><span class="er-l">Counts as</span><div class="seg-ctl" role="group" aria-label="Counts as">${cnt.map(([v, l]) => `<button type="button" class="${ef.counts === v ? 'on' : ''}" data-act="e-count" data-v="${v}" aria-pressed="${ef.counts === v}">${l}</button>`).join('')}</div></div>` : '';
+    const nameLab = k === 'move' ? 'Note' : k === 'spend' ? 'Where' : 'What';
+    return `<form id="e-form" class="eform" autocomplete="off">
+      <label class="e-amt"><span class="sr">Amount in euros</span><span class="q-eur">€</span><input id="e-amt" class="inp num" inputmode="decimal" placeholder="0" value="${esc(P().amt != null ? P().amt : '')}" required></label>
+      <div class="er-list">${row('From', fromSel)}${row('To', toSel)}${forRow}${counts}
+        ${row(nameLab, `<input id="e-name" placeholder="Optional" value="${esc(P().name || '')}" aria-label="${nameLab}">`)}${row('Date', `<input id="e-date" type="date" value="${esc(P().date || D.today)}" aria-label="Date">`)}</div>
+      <p class="sm muted e-sum">${esc(summaryLine(ef))}</p>
+      <button class="btn q-go" type="submit">${ed ? 'Save' : 'Add'}</button></form>`;
   }
+  // keep what is typed when the form redraws
+  function keepTyped() { const g = (id) => (document.getElementById(id) || {}).value; if (!document.getElementById('e-form')) return; ui.pre = { ...(ui.pre || {}), amt: g('e-amt'), name: g('e-name'), date: g('e-date') }; }
 
   const codeOfCard = { SG: 'SG', REV: 'Revolut', TR: 'Trade Republic' };
   // remove what an edit replaces (a stand-in or hand entry with its pair, or a paid-straight-in entry)
@@ -89,6 +93,7 @@
       if (spec.win) { S.overrides.oneoff = S.overrides.oneoff || {}; S.overrides.oneoff[e.id] = true; persist('overrides'); }
       await putLive(e); return e.id;
     }
+    if (mode === 'move1') { const e = { id: newId('l'), date, amt, cat: 'Between my accounts', merchant: 'Move', name, src: 'app', at, _q: true, hand: true, acct: spec.hkey, kind: 'move', ...(amt > 0 ? { from: spec.bank } : { to: spec.bank }) }; await putLive(e); return e.id; }
     // balance only
     const [kind, key] = String(spec.dest).split(/:(.*)/s);
     if (kind === 'in') { const id = newId('p'); S.overrides.paidIn = S.overrides.paidIn || {}; S.overrides.paidIn[id] = { id, date, amt, to: key, name, noIncome: true, at }; persist('overrides'); return id; }
@@ -98,35 +103,44 @@
     const e = { id: newId('l'), date, amt, cat: 'Between my accounts', merchant: 'Adjustment', name, src: 'app', at, _q: true, hand: true, acct: key, kind: 'adjust' };
     await putLive(e); return e.id;
   }
-  async function submitEntry(mode) {
-    const g = (id) => (document.getElementById(id) || {}).value; const pre = ui.pre; const t = todayISO();
-    const idAmt = { spend: 'q-amt', income: 'pi-amt', balance: 'bal-amt' }[mode]; const a = num(g(idAmt)); if (isNaN(a) || a === 0) return toast('Type an amount');
-    const abs = C.r2(Math.abs(a)); const neg = !!ui.qneg !== (a < 0); // a typed minus flips it too
-    let spec;
-    if (mode === 'spend') spec = { mode, amt: neg ? abs : -abs, cat: ui.qcat, name: (g('q-merchant') || '').trim(), date: g('q-date') || t, from: g('q-from') || '' };
-    else if (mode === 'income') spec = { mode, amt: neg ? -abs : abs, cat: g('pi-cat') || 'Other income & refunds', name: (g('pi-name') || '').trim(), date: g('pi-date') || t, dest: g('pi-to') || ui.pito || incomeDestDefault(), win: !!ui.pwin };
-    else { const dest = g('bal-acct') || ui.bacct; spec = { mode, amt: neg ? -abs : abs, name: (g('bal-name') || '').trim(), date: g('bal-date') || t, dest, cp: dest.startsWith('hand:') ? g('bal-cp') || '' : '' }; if (dest.startsWith('hand:')) spec.dest = dest; }
-    if (mode === 'spend' && !spec.cat) { const guess = spec.name ? C.categorise({ id: 'q', desc: spec.name.toUpperCase(), det: [], amt: spec.amt, acct: 'LIVE' }, S.rules.list, {}) : null; spec.cat = guess && guess !== 'To classify' && M.bucketOf(S.cfg, guess) !== 'income' ? guess : 'Other spending'; }
+  const codeOf = (v) => (isHandV(v) ? v.slice(5) : BANK_CARD[v] || '');
+  const valOfKey = (key) => { if (!key) return 'out'; if (acct(key) && acct(key).hand) return 'hand:' + key; const m = { sg: 'live:SG', rev: 'live:REV', tr: 'live:TR' }[key]; return m || 'in:' + key; };
+  async function submitEntry() {
+    const g = (id) => (document.getElementById(id) || {}).value; const pre = ui.pre; const t = todayISO(); const ef = efState(); const k = efKind(ef);
+    const a = num(g('e-amt')); if (isNaN(a) || a === 0) return toast('Type an amount');
+    const abs = C.r2(Math.abs(a)), sg = a < 0 ? -1 : 1; const name = (g('e-name') || '').trim(), date = g('e-date') || t; let spec;
+    if (k === 'spend') spec = { mode: 'spend', amt: -sg * abs, cat: ef.cat, name, date, from: codeOf(ef.from) };
+    else if (k === 'refund') spec = { mode: 'spend', amt: sg * abs, cat: ef.cat, name, date, from: codeOf(ef.to) };
+    else if (k === 'income') spec = { mode: 'income', amt: sg * abs, cat: ef.cat || incCats()[0] || 'Other income & refunds', name, date, dest: ef.to, win: ef.counts === 'oneoff' };
+    else if (k === 'none') spec = { mode: 'balance', amt: sg * abs, name, date, dest: ef.to, cp: '' };
+    else if (k === 'takeout') spec = { mode: 'balance', amt: -sg * abs, name, date, dest: ef.from, cp: '' };
+    else { let f = ef.from, to = ef.to; if (sg < 0) [f, to] = [to, f];
+      if (isHandV(f) && isHandV(to)) spec = { mode: 'balance', amt: abs, name, date, dest: to, cp: f.slice(5) };
+      else if (isHandV(to)) spec = { mode: 'move1', amt: abs, name, date, hkey: to.slice(5), bank: BANK_KEY[f] };
+      else spec = { mode: 'move1', amt: -abs, name, date, hkey: f.slice(5), bank: BANK_KEY[to] }; }
+    if (spec.mode === 'spend' && !spec.cat) { const guess = spec.name ? C.categorise({ id: 'q', desc: spec.name.toUpperCase(), det: [], amt: spec.amt, acct: 'LIVE' }, S.rules.list, {}) : null; spec.cat = guess && guess !== 'To classify' && C.catGroup(guess) !== 'in' ? guess : 'Other spending'; }
     if (pre && pre.edit) await removeEntry(pre.edit);
-    await saveEntry(spec); const editing = !!(pre && pre.edit); ui.pre = null; changed();
-    const shown = `${spec.amt < 0 ? '−' : ''}${eur(Math.abs(spec.amt), 2)}`;
-    toast(editing ? 'Entry updated' : mode === 'spend' ? `Added ${shown}${spec.name ? ' at ' + C.titleCase(spec.name) : ''} · ${spec.cat}` : mode === 'income' ? `Added ${shown} · ${spec.cat}${spec.win ? ' (one-off)' : ''}` : `Added ${shown} balance only`);
-    if (mode === 'spend' && !editing) { const q = document.getElementById('q-amt'); if (q) q.focus(); } else { ui.sheetOpen = false; render(); }
+    await saveEntry(spec); const editing = !!(pre && pre.edit); ui.pre = null; if (editing) ui.ef = null; changed();
+    const shown = `${a < 0 ? '−' : ''}${eur(abs, 2)}`;
+    toast(editing ? 'Entry updated' : `Added ${shown}${spec.name ? ' · ' + C.titleCase(spec.name) : ''}`);
+    if (editing) { ui.sheetOpen = false; render(); } else { render(); const q = document.getElementById('e-amt'); if (q) q.focus(); }
   }
   // open an entry in the sheet to change it
   function openEdit(kind, id) {
-    let pre = null;
-    if (kind === 'pi') { const p = (S.overrides.paidIn || {})[id]; if (!p) return; ui.qneg = p.amt < 0; ui.pwin = !!p.oneoff;
-      if (p.noIncome) { ui.qmode = 'balance'; ui.bacct = 'in:' + p.to; pre = { amt: Math.abs(p.amt), name: p.name, date: p.date }; } else { ui.qmode = 'income'; ui.pito = 'in:' + p.to; ui.pcat = p.cat || ui.pcat; pre = { amt: Math.abs(p.amt), name: p.name, date: p.date }; }
-      ui.pre = { ...pre, edit: { t: 'pi', id } }; }
+    let ef = null, pre = null; const nm = (e) => e.name || (e.merchant !== 'Move' && e.merchant !== 'Adjustment' ? e.merchant : '');
+    if (kind === 'pi') { const p = (S.overrides.paidIn || {})[id]; if (!p) return; const v = 'in:' + p.to;
+      if (p.noIncome) { ef = p.amt >= 0 ? { from: 'out', to: v, cat: '', counts: 'none' } : { from: v, to: 'out', cat: '', counts: 'income' }; pre = { amt: p.amt >= 0 ? p.amt : Math.abs(p.amt) }; }
+      else { ef = { from: 'out', to: v, cat: p.cat || '', counts: p.oneoff ? 'oneoff' : 'income' }; pre = { amt: p.amt }; }
+      pre = { ...pre, name: p.name, date: p.date, edit: { t: 'pi', id } }; }
     else { let e = S.live[id]; if (!e) return; if (e.pair && e.amt < 0) e = Object.values(S.live).find((x) => x.pair === e.pair && x.amt > 0) || e;
-      const cat = liveCat(e);
-      if (e.hand && e.kind === 'move') { ui.qmode = 'balance'; ui.qneg = false; ui.bacct = 'hand:' + e.acct; ui.bcp = e.from || ''; }
-      else if (e.hand && e.kind === 'adjust') { ui.qmode = 'balance'; ui.qneg = e.amt < 0; ui.bacct = 'hand:' + e.acct; ui.bcp = ''; }
-      else if (C.catGroup(cat) === 'in') { ui.qmode = 'income'; ui.qneg = e.amt < 0; ui.pcat = cat; ui.pwin = !!(e.oneoff || (S.overrides.oneoff || {})[e.id]); ui.pito = e.hand ? 'hand:' + e.acct : 'live:' + liveAcct(e); }
-      else { ui.qmode = 'spend'; ui.qneg = e.amt > 0; ui.qcat = cat; ui.qfrom = e.hand ? e.acct : ({ REV: 'card:Revolut', TR: 'card:Trade Republic' })[liveAcct(e)] || ''; }
-      ui.pre = { amt: Math.abs(e.amt), merchant: e.merchant, name: e.name || (e.merchant !== 'Move' && e.merchant !== 'Adjustment' ? e.merchant : ''), date: e.date, edit: { t: 'live', id: e.id } }; }
-    ui.sheetOpen = true; render();
+      const cat = liveCat(e); const av = e.hand ? 'hand:' + e.acct : 'live:' + liveAcct(e);
+      if (e.hand && e.kind === 'move') { const h = 'hand:' + e.acct; if (e.pair || e.amt > 0) ef = { from: valOfKey(e.from), to: h, cat: '', counts: 'income' }; else ef = { from: h, to: valOfKey(e.to), cat: '', counts: 'income' }; pre = { amt: Math.abs(e.amt) }; }
+      else if (e.hand && e.kind === 'adjust') { ef = { from: 'out', to: av, cat: '', counts: 'none' }; pre = { amt: e.amt }; }
+      else if (C.catGroup(cat) === 'in') { ef = { from: 'out', to: av, cat, counts: e.oneoff || (S.overrides.oneoff || {})[e.id] ? 'oneoff' : 'income' }; pre = { amt: e.amt }; }
+      else if (e.amt < 0) { ef = { from: av, to: 'out', cat, counts: 'income' }; pre = { amt: Math.abs(e.amt) }; }
+      else { ef = { from: 'out', to: av, cat, counts: 'income' }; pre = { amt: e.amt }; }
+      pre = { ...pre, name: nm(e), date: e.date, edit: { t: 'live', id: e.id } }; }
+    ui.ef = ef; ui.pre = pre; ui.sheetOpen = true; render();
   }
 
   // ---------- Settings: your categories ----------
@@ -172,15 +186,11 @@
       const group = document.getElementById('cat-type').value === 'in' ? 'in' : 'everyday'; const bucket = document.getElementById('cat-bucket').value;
       S.cfg.cats = S.cfg.cats || []; S.cfg.cats.push({ name, group, ...(group === 'in' ? {} : { bucket }) }); persist('model'); changed(); toast(`Added ${name}`); return;
     }
-    if (f.id === 'q-form' || f.id === 'pi-form' || f.id === 'bal-form') { ev.preventDefault(); ev.stopImmediatePropagation(); submitEntry({ 'q-form': 'spend', 'pi-form': 'income', 'bal-form': 'balance' }[f.id]); return; }
+    if (f.id === 'e-form') { ev.preventDefault(); ev.stopImmediatePropagation(); submitEntry(); return; }
   }, true);
   document.addEventListener('change', async (ev) => {
     const t = ev.target; if (!t || !t.id && !t.dataset) return;
-    if (t.id === 'pi-cat') { ui.pcat = t.value; return; }
-    if (t.id === 'q-from') { ui.qfrom = t.value; return; }
-    if (t.id === 'q-cat2') { ui.qcat = t.value || ui.qcat; render(); return; }
-    if (t.id === 'bal-acct') { ui.bacct = t.value; ui.bcp = ''; render(); return; }
-    if (t.id === 'bal-cp') { ui.bcp = t.value; render(); return; }
+    if (t.id === 'e-from' || t.id === 'e-to' || t.id === 'e-cat') { const ef = efState(); keepTyped(); if (t.id === 'e-from') { ef.from = t.value; ef.cat = ''; } else if (t.id === 'e-to') { ef.to = t.value; ef.cat = ''; } else ef.cat = t.value; render(); return; }
     if (t.id === 'atm-to') { if (!t.value) S.cfg.atm = null; else S.cfg.atm = { to: t.value, from: (S.cfg.atm && S.cfg.atm.from) || C.monthRange(C.budgetMonth(D.today, S.cfg.cutoff), S.cfg.cutoff).from }; persist('model'); changed(); return; }
     if (t.id === 'atm-from') { if (S.cfg.atm && t.value) { S.cfg.atm.from = t.value; persist('model'); changed(); } return; }
     if (t.dataset && t.dataset.cat) {
@@ -193,12 +203,10 @@
   });
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest && ev.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act, v = b.dataset.v;
-    if (act === 'q-neg') { ev.stopImmediatePropagation(); ui.qneg = !ui.qneg; render(); return; }
-    if (act === 'p-win') { ev.stopImmediatePropagation(); ui.pwin = v === '1'; render(); return; }
+    if (act === 'e-count') { ev.stopImmediatePropagation(); keepTyped(); efState().counts = v; render(); return; }
     if (act === 'entry-edit') { ev.stopImmediatePropagation(); openEdit('live', v); return; }
     if (act === 'pi-edit') { ev.stopImmediatePropagation(); openEdit('pi', v); return; }
-    if (act === 'sheet-close') { ui.pre = null; ui.qneg = false; }
-    if (act === 'q-mode') { ui.pre = null; ui.qneg = false; }
+    if (act === 'sheet-close') { if (ui.pre && ui.pre.edit) ui.ef = null; ui.pre = null; }
   }, true);
   document.addEventListener('click', async (ev) => {
     const b = ev.target.closest && ev.target.closest('[data-cat-del]'); if (!b) return; const n = b.dataset.catDel; const x = (S.cfg.cats || []).find((c) => c.name === n); if (!x) return;

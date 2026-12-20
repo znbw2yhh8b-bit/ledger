@@ -160,7 +160,7 @@
     const bar = document.getElementById('mbar'), hd = document.querySelector('.ph');
     if (bar && hd && 'IntersectionObserver' in window) { if (window.__mbarIO) window.__mbarIO.disconnect(); window.__mbarIO = new IntersectionObserver(([e]) => { bar.classList.toggle('on', !e.isIntersecting); }, { rootMargin: '-1px 0px 0px 0px' }); window.__mbarIO.observe(hd); }
     if (ui.focusAdd) { ui.focusAdd = false; ui.sheetOpen = true; ui.sheetFocus = true; render(); return; }
-    if (ui.sheetFocus) { ui.sheetFocus = false; const a = document.getElementById('q-amt'); if (a) a.focus(); }
+    if (ui.sheetFocus) { ui.sheetFocus = false; const a = document.getElementById('e-amt'); if (a) a.focus(); }
   };
   function cashCheckHtml(k) { const b = cashBridge(k); if (!b) return ''; const ok = b.diff != null && Math.abs(b.diff) < 0.01; return ok ? '<p class="cash-ok ok">' + icon('check', 'sm') + ' Cash check: your accounts tie to the statements.</p>' : cashCheckCard(k); }
   // the shared empty, loading and error states for pages that need statements

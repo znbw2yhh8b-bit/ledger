@@ -1194,3 +1194,23 @@ summary.sv-due::-webkit-details-marker { display: none; }
 .rc2-t tbody tr:not(.rc2-src) th, .rc2-t tbody tr:not(.rc2-src) td { border-bottom: 0; }
 .w-tc { display: block; font-weight: 400; font-size: 11px; }
 .pi-c { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 12px; }
+
+/* v11.9 entry sheet: amount, then rows of label and value */
+.eform { display: grid; gap: var(--sp-4); }
+.e-amt { display: flex; align-items: baseline; justify-content: flex-start; gap: 6px; padding: 8px 0 4px; }
+.e-amt .q-eur { font-size: var(--fs-4); font-weight: 600; color: var(--muted); }
+.e-amt .inp { width: 100%; border: 0; background: none; box-shadow: none; text-align: left; font-size: 40px; line-height: 1.1; font-weight: 600; padding: 0; min-height: 56px; field-sizing: content; }
+.e-amt .inp:focus { outline: none; }
+.er-list { border-radius: var(--r-card); background: var(--surface-2); }
+.er { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 48px; padding: 0 var(--sp-4); border-top: 1px solid var(--line); }
+.er:first-child { border-top: 0; }
+.er-l { color: var(--muted); flex: none; }
+.er-v { display: flex; justify-content: flex-end; min-width: 0; flex: 1; }
+.er-v select, .er-v input { font: inherit; color: var(--ink); border: 0; background: none; box-shadow: none; padding: 0; margin: 0; min-height: 44px; max-width: 100%; text-align: right; text-align-last: right; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.er-v input { cursor: text; width: 100%; }
+.er-v input[type=date] { width: auto; }
+.er-v select { padding-right: 14px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right center; }
+.er-v select:focus, .er-v input:focus { outline: none; color: var(--accent); }
+.er .seg-ctl { margin: 6px 0; }
+.e-sum { margin: 0; min-height: 1.4em; }
+.eform .q-go { width: 100%; justify-content: center; }

@@ -144,10 +144,11 @@ The app then saves every change to Supabase and reloads changes from other devic
 
 ## Changes in v11.9
 
-- **One entry sheet, three kinds** (+ button): Spending, Income, Balance only. Every amount can be negative (a refund on Spending, a reversal on Income, "Take out" on Balance only), and you pick the account it affects: "Paid from" for spending, "Received in" for income, any cash-in-hand, savings or investment account for balance only.
-- **One-off windfalls**: mark income Regular or One-off. One-offs stay in Money in and Left over under their own line ("of which one-off"), but the Saving rate tile leaves them out and says so. A one-off entered as a stand-in carries its flag to the statement line when that arrives.
-- **Balance only**: moves between your hand-kept cash accounts, adjustments, and money from outside paid into savings or investments. They change balances and Wealth, never Money in, Left over or the saving rate.
-- **Edit entries**: a pencil on every entry you added (Month list, paid-straight-in list); change amount, account, date or kind instead of delete and re-add.
+- **One entry form** (+ button): an amount, then **From** and **To**. "Outside" is anywhere that is not one of your accounts. Account to Outside is spending; Outside to an account is income; account to account is a move. Pick a category under **For** (income categories, or "Refund of" a spending category). A minus sign flips the direction.
+- **Counts as** (shown on money coming in): *Income*, *One-off* (in Money in and Left over, left out of the saving rate, shown as "of which one-off") or *None* (balance only: never Money in, Left over or the saving rate; this is also how you correct a balance or log money from outside paid into savings).
+- **Moves**: between hand-kept cash accounts, or between a bank account and cash in hand (one side only: the bank side comes from the statement; skip it if you turned on cash withdrawals in Settings).
+- **Edit** (pencil on every entry you added) reopens the same form. Savings and investments can be paid into or taken out of as balance-only entries.
+- **Month list**: amounts, actions and flags now sit in their own columns; your own entries are tagged "Added" (Apple Pay entries "Apple Pay", cash "By hand").
 - A savings balance changed by an entry shows as not yet reconciled on Wealth until you type the new balance, same as any other direct payment.
 
 ## Changes in v11.8

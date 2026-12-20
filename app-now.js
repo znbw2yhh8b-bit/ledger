@@ -125,14 +125,9 @@
   function watchedMonth(key, txs, ctx) { const st = C.statement(txs, key, { trPea: S.cfg.trPea }); return C.watched(st, txs, key, ctx); }
   // quick add lives in a sheet opened from the + in the header
   function sheetHtml() {
-    if (!ui.sheetOpen) return ''; const hand = handAccts(); const mode = ui.qmode === 'income' ? 'income' : ui.qmode === 'balance' || ui.qmode === 'move' ? 'balance' : 'spend'; const ed = !!(ui.pre && ui.pre.edit);
-    const title = (ed ? 'Edit ' : 'Add ') + { spend: 'spending', income: 'income', balance: 'a balance entry' }[mode];
-    const note = { spend: 'A card payment, cash, or a refund (flip the sign)', income: 'Into any account. Flip the sign for a reversal', balance: 'Changes a balance only, never income or spending' }[mode];
-    const modes = [['spend', 'Spending'], ['income', 'Income'], ['balance', 'Balance only']];
+    if (!ui.sheetOpen) return ''; const ed = !!(ui.pre && ui.pre.edit); const title = ed ? 'Edit entry' : 'New entry';
     return `<div class="sheet-bg" data-act="sheet-close"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><div class="card-h"><h2>${title}</h2><button type="button" class="btn-ghost" data-act="sheet-close">${ed ? 'Cancel' : 'Close'}</button></div>
-      <div class="seg-ctl q-mode" role="group" aria-label="Type">${modes.map(([k, l]) => `<button type="button" class="${mode === k ? 'on' : ''}" data-act="q-mode" data-v="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
-      <p class="muted sm">${note}</p>
-      ${mode === 'income' ? incomeForm() : mode === 'balance' ? balanceForm(hand) : spendForm(hand)}</section>`;
+      ${entryForm()}</section>`;
   }
   function shortcutHtml() {
     const tmpl = `${ART_URL}#add-`;
