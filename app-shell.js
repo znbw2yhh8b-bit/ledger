@@ -148,7 +148,7 @@
       const mk = C.budgetMonth(e.date, cutoff);
       // entries on an account you keep by hand (cash in hand): never replaced by a statement. Spending and income count in the month; moves between your accounts only move balances.
       if (e.hand) { const ha = S.cfg.accounts.find((a) => a.key === e.acct); const cat = liveCat(e); if (!ha || cat === 'Between my accounts') return; if (e.amt < 0) open.push(e);
-        inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.name || ha.name).toUpperCase(), det: [], amt: e.amt, cat, acct: e.acct, live: true, hand: true }); return; }
+        inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.name || ha.name).toUpperCase(), det: [], amt: e.amt, cat, acct: e.acct, live: true, hand: true, src: e.src }); return; }
       const acct = liveAcct(e);
       let cov = isDone(mk);
       // a one-off windfall you added keeps its flag when the statement line shows up
@@ -157,7 +157,7 @@
       if (!cov && acct === 'SG' && sgTo && e.date <= sgTo) cov = true;
       if (cov) { covered.push(e); return; }
       open.push(e);
-      inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.card || 'Apple Pay').toUpperCase(), det: [], amt: e.amt, cat: liveCat(e), acct, live: true });
+      inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.card || 'Apple Pay').toUpperCase(), det: [], amt: e.amt, cat: liveCat(e), acct, live: true, src: e.src });
     });
     if (flagDirty) persist('overrides');
     return { open, covered, inject };
