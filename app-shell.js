@@ -57,7 +57,7 @@
   // ---------- persistence: every read and write goes through Store (storage.js); the pages only see S ----------
   // keys: model, rules, overrides, snapshots, tax, model-backup-2026-11b, stmts/<id>, live/<id> (see README)
   let sync = 'starting'; const dirty = {}, writing = {}, timers = {};
-  const APP_VERSION = '11.9'; // shown under the menu, so you can see which version the iPad runs
+  const APP_VERSION = '11.10'; // shown under the menu, so you can see which version the iPad runs
   const ONLINE = () => Store.backend !== 'local';
   function saveLocal() { /* each change is written by persist, writeStmt or writeLive */ }
   function setSync(x) { const prev = sync; sync = x; ['sync', 'sync-side'].forEach((id) => { const el = document.getElementById(id); if (el) el.outerHTML = syncPill(id === 'sync-side'); }); if (x !== prev && x === 'error') toast('Last save failed'); }
@@ -183,7 +183,8 @@
     // opt-in (Settings): an ATM withdrawal from SG from the chosen date on is a move into a cash account you keep by hand, not spending; what you then spend in cash is entered there
     const atm = cfg.atm && cfg.atm.to && cfg.accounts.some((a) => a.key === cfg.atm.to) ? cfg.atm : null; const ATM_RE = /RETRAIT\s+(DAB|AU DISTRIBUTEUR|ESPECES)|CASH WITHDRAWAL|\bATM\b/i;
     const isAtm = (t) => !!atm && t.amt < 0 && String(t.acct).startsWith('SG') && t.date >= (atm.from || '') && !(S.overrides.map || {})[t.id] && ATM_RE.test(`${t.desc} ${(t.det || []).join(' ')}`);
-    const txs = txs0.map((t) => (isAtm(t) ? { ...t, cat: 'Between my accounts', toOwn: atm.to, atm: true } : TOPUP[t.cat] && t.amt < 0 && itemM[t.month] && itemM[t.month].has(TOPUP[t.cat]) ? (arrived(t) ? { ...t, cat: 'Between my accounts', topup: t.cat } : { ...t, unmatched: TOPUP[t.cat] }) : ownTo(t) ? { ...t, toOwn: ownTo(t) } : t)).concat(live.inject);
+    const txs1 = txs0.map((t) => (isAtm(t) ? { ...t, cat: 'Between my accounts', toOwn: atm.to, atm: true } : TOPUP[t.cat] && t.amt < 0 && itemM[t.month] && itemM[t.month].has(TOPUP[t.cat]) ? (arrived(t) ? { ...t, cat: 'Between my accounts', topup: t.cat } : { ...t, unmatched: TOPUP[t.cat] }) : ownTo(t) ? { ...t, toOwn: ownTo(t) } : t)).concat(live.inject);
+    const txs = typeof pairMoveTxs === 'function' ? pairMoveTxs(txs1) : txs1; // a typed move meets its statement line
     const keys = [...new Set(txs.map((t) => t.month))].sort();
     const complete = keys.filter(isDone);
     const refs = M.salaryRefs(txs, keys);

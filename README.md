@@ -142,11 +142,13 @@ The app then saves every change to Supabase and reloads changes from other devic
 
 **Another backend:** write an object with `init`, `get`, `set`, `list` and `remove` in `storage.js`, and pick it in the `Store` line at the bottom. No page needs to change.
 
-## Changes in v11.9
+## Changes in v11.10
 
 - **One entry form** (+ button): an amount, then **From** and **To**. "Outside" is anywhere that is not one of your accounts. Account to Outside is spending; Outside to an account is income; account to account is a move. Pick a category under **For** (income categories, or "Refund of" a spending category). A minus sign flips the direction.
 - **Counts as** (shown on money coming in): *Income*, *One-off* (in Money in and Left over, left out of the saving rate, shown as "of which one-off") or *None* (balance only: never Money in, Left over or the saving rate; this is also how you correct a balance or log money from outside paid into savings).
-- **Moves**: between hand-kept cash accounts, or between a bank account and cash in hand (one side only: the bank side comes from the statement; skip it if you turned on cash withdrawals in Settings).
+- **Moves between any two accounts**: bank, cash in hand, savings, investments, Other cash, Gold. An account with a statement (SG, Revolut, Trade Republic) gets no entry of its own: its side is the statement line. When that line arrives (same amount, within 5 days) it pairs with your entry and stops counting as spending or income, so nothing is double counted and no offsetting income is needed.
+- **Move to…** on any statement line: the category list on a line also has "Moved to my account" (or "Came from my account" for money in). Picking an account marks the line as a move and records the other side. Picking a normal category again undoes it.
+- **One Entry view**: every line (statement, Apple Pay, form, paid-in, move) is read as the same record: amount, From, To, category, counts as, note, source. Month figures worked out only from those two sides match the app's Left over in all 14 months of your backup. Data is still stored in the same backup format.
 - **Edit** (pencil on every entry you added) reopens the same form. Savings and investments can be paid into or taken out of as balance-only entries.
 - **Month list**: amounts, actions and flags now sit in their own columns; your own entries are tagged "Added" (Apple Pay entries "Apple Pay", cash "By hand").
 - A savings balance changed by an entry shows as not yet reconciled on Wealth until you type the new balance, same as any other direct payment.
