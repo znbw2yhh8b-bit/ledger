@@ -125,21 +125,14 @@
   function watchedMonth(key, txs, ctx) { const st = C.statement(txs, key, { trPea: S.cfg.trPea }); return C.watched(st, txs, key, ctx); }
   // quick add lives in a sheet opened from the + in the header
   function sheetHtml() {
-    if (!ui.sheetOpen) return ''; const hand = handAccts(); const mode = ui.qmode === 'income' ? 'income' : ui.qmode === 'move' && hand.length > 1 ? 'move' : 'spend';
-    const title = { spend: 'Add a purchase', income: 'Add income', move: 'Move cash' }[mode];
-    const note = { spend: hand.length ? 'On a card, before it reaches a statement, or paid from cash' : 'Cash, or before it reaches a statement', income: 'Into a current account, cash, savings or investments', move: 'Between your cash accounts' }[mode];
-    const modes = [['spend', 'Spending'], ['income', 'Income']].concat(hand.length > 1 ? [['move', 'Move cash']] : []);
-    const from = hand.length ? `<select id="q-from" class="sel inp" aria-label="Paid from"><option value="">Card, as usual</option>${hand.map((a) => `<option value="${a.key}" ${ui.qfrom === a.key ? 'selected' : ''}>${esc(acctNm(a))}</option>`).join('')}</select>` : '';
-    return `<div class="sheet-bg" data-act="sheet-close"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><div class="card-h"><h2>${title}</h2><button type="button" class="btn-ghost" data-act="sheet-close">Close</button></div>
+    if (!ui.sheetOpen) return ''; const hand = handAccts(); const mode = ui.qmode === 'income' ? 'income' : ui.qmode === 'balance' || ui.qmode === 'move' ? 'balance' : 'spend'; const ed = !!(ui.pre && ui.pre.edit);
+    const title = (ed ? 'Edit ' : 'Add ') + { spend: 'spending', income: 'income', balance: 'a balance entry' }[mode];
+    const note = { spend: 'A card payment, cash, or a refund (flip the sign)', income: 'Into any account. Flip the sign for a reversal', balance: 'Changes a balance only, never income or spending' }[mode];
+    const modes = [['spend', 'Spending'], ['income', 'Income'], ['balance', 'Balance only']];
+    return `<div class="sheet-bg" data-act="sheet-close"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><div class="card-h"><h2>${title}</h2><button type="button" class="btn-ghost" data-act="sheet-close">${ed ? 'Cancel' : 'Close'}</button></div>
       <div class="seg-ctl q-mode" role="group" aria-label="Type">${modes.map(([k, l]) => `<button type="button" class="${mode === k ? 'on' : ''}" data-act="q-mode" data-v="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
       <p class="muted sm">${note}</p>
-      ${mode === 'income' ? incomeForm() : mode === 'move' ? moveForm(hand) : `<form id="q-form" class="qadd" autocomplete="off">
-        <label class="q-amt"><span class="sr">Amount in euros</span><span class="q-eur">€</span><input id="q-amt" class="inp num" inputmode="decimal" placeholder="0" required></label>
-        <div class="q-cats" role="group" aria-label="Category">${FLEX.map((c) => `<button type="button" class="q-cat ${ui.qcat === c ? 'on' : ''}" data-act="q-cat" data-v="${esc(c)}" aria-pressed="${ui.qcat === c}">${esc(SHORT_CAT[c] || c)}</button>`).join('')}</div>
-        <input id="q-merchant" class="inp" placeholder="Where" aria-label="Where (optional)">
-        ${from}<input id="q-date" class="inp" type="date" value="${D.today}" aria-label="Date">
-        <button class="btn q-go" type="submit">${icon('plus', 'sm')} Add</button>
-      </form>`}</section>`;
+      ${mode === 'income' ? incomeForm() : mode === 'balance' ? balanceForm(hand) : spendForm(hand)}</section>`;
   }
   function shortcutHtml() {
     const tmpl = `${ART_URL}#add-`;

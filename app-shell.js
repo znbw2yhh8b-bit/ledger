@@ -39,7 +39,7 @@
     now: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2', copy: 'M9 9h11v11H9z M5 15H4V4h11v1',
     report: 'M6 3h9l4 4v14H6z M14 3v5h5 M9 13h6 M9 17h4', cash: 'M3 7h18v10H3z M12 12m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M6 10v4 M18 10v4',
     worth: 'M4 20h16 M6 20V10 M10 20V6 M14 20v-8 M18 20V4', forecast: 'M3 17l5-6 4 3 8-9 M14 5h6v6', close: 'M5 12.5l4.5 4.5L19 7.5 M4 4h16v16H4z',
-    flag: 'M5 21V4 M5 4h11l-2 4 2 4H5', chevD: 'M6 9l6 6 6-6', chevR: 'M9 6l6 6-6 6', chevL: 'M15 6l-6 6 6 6',
+    flag: 'M5 21V4 M5 4h11l-2 4 2 4H5', edit: 'M4 20h4L19 9l-4-4L4 16v4 M13.5 6.5l4 4', chevD: 'M6 9l6 6 6-6', chevR: 'M9 6l6 6-6 6', chevL: 'M15 6l-6 6 6 6',
   });
   ICON.assump = ICON.setup; Object.assign(ICON, { cash: 'M4 4v16h16 M8 14l3-3 3 2 4-5', hold: 'M12 3a9 9 0 1 0 9 9 M12 3v9h9 M15 3.5A9 9 0 0 1 20.5 9H15z', setup: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1' });
   // seven pages in six places. Older page names (hashes, links, handlers) still work: they redirect to the page that now holds them, at the section that holds them.
@@ -57,7 +57,7 @@
   // ---------- persistence: every read and write goes through Store (storage.js); the pages only see S ----------
   // keys: model, rules, overrides, snapshots, tax, model-backup-2026-11b, stmts/<id>, live/<id> (see README)
   let sync = 'starting'; const dirty = {}, writing = {}, timers = {};
-  const APP_VERSION = '11.8'; // shown under the menu, so you can see which version the iPad runs
+  const APP_VERSION = '11.9'; // shown under the menu, so you can see which version the iPad runs
   const ONLINE = () => Store.backend !== 'local';
   function saveLocal() { /* each change is written by persist, writeStmt or writeLive */ }
   function setSync(x) { const prev = sync; sync = x; ['sync', 'sync-side'].forEach((id) => { const el = document.getElementById(id); if (el) el.outerHTML = syncPill(id === 'sync-side'); }); if (x !== prev && x === 'error') toast('Last save failed'); }
@@ -142,7 +142,7 @@
   const isFlexCat = (c) => FLEX.includes(c) || VIA.includes(c) || c === 'To classify';
   // split live entries: covered by statement lines (or by a closed month) versus still standing in for the open month
   function liveSplit(txs0, isDone, sgTo) {
-    const cutoff = S.cfg.cutoff; const open = [], covered = [], inject = []; const used = new Set();
+    const cutoff = S.cfg.cutoff; const open = [], covered = [], inject = []; const used = new Set(); let flagDirty = false;
     const byM = {}; txs0.forEach((t) => { (byM[t.month] = byM[t.month] || []).push(t); });
     Object.values(S.live || {}).sort((a, b) => a.date.localeCompare(b.date)).forEach((e) => {
       const mk = C.budgetMonth(e.date, cutoff);
@@ -151,12 +151,15 @@
         inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.name || ha.name).toUpperCase(), det: [], amt: e.amt, cat, acct: e.acct, live: true, hand: true }); return; }
       const acct = liveAcct(e);
       let cov = isDone(mk);
+      // a one-off windfall you added keeps its flag when the statement line shows up
+      if (e.oneoff) { const m1 = (byM[mk] || []).find((t) => !used.has(t.id) && Math.abs(t.amt - e.amt) < 0.011 && Math.abs(daysBetween(t.date, e.date)) <= 5); if (m1 && !(S.overrides.oneoff || {})[m1.id]) { S.overrides.oneoff = S.overrides.oneoff || {}; S.overrides.oneoff[m1.id] = true; flagDirty = true; } }
       if (!cov) { const m = (byM[mk] || []).find((t) => !used.has(t.id) && Math.abs(t.amt - e.amt) < 0.011 && Math.abs(daysBetween(t.date, e.date)) <= 5); if (m) { used.add(m.id); cov = true; } }
       if (!cov && acct === 'SG' && sgTo && e.date <= sgTo) cov = true;
       if (cov) { covered.push(e); return; }
       open.push(e);
       inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.card || 'Apple Pay').toUpperCase(), det: [], amt: e.amt, cat: liveCat(e), acct, live: true });
     });
+    if (flagDirty) persist('overrides');
     return { open, covered, inject };
   }
   function derive() {

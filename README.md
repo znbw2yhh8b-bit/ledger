@@ -142,6 +142,14 @@ The app then saves every change to Supabase and reloads changes from other devic
 
 **Another backend:** write an object with `init`, `get`, `set`, `list` and `remove` in `storage.js`, and pick it in the `Store` line at the bottom. No page needs to change.
 
+## Changes in v11.9
+
+- **One entry sheet, three kinds** (+ button): Spending, Income, Balance only. Every amount can be negative (a refund on Spending, a reversal on Income, "Take out" on Balance only), and you pick the account it affects: "Paid from" for spending, "Received in" for income, any cash-in-hand, savings or investment account for balance only.
+- **One-off windfalls**: mark income Regular or One-off. One-offs stay in Money in and Left over under their own line ("of which one-off"), but the Saving rate tile leaves them out and says so. A one-off entered as a stand-in carries its flag to the statement line when that arrives.
+- **Balance only**: moves between your hand-kept cash accounts, adjustments, and money from outside paid into savings or investments. They change balances and Wealth, never Money in, Left over or the saving rate.
+- **Edit entries**: a pencil on every entry you added (Month list, paid-straight-in list); change amount, account, date or kind instead of delete and re-add.
+- A savings balance changed by an entry shows as not yet reconciled on Wealth until you type the new balance, same as any other direct payment.
+
 ## Changes in v11.8
 
 - **Your own categories** (Settings, My categories): add income or spending categories, rename or delete the ones you added. Every income category beyond Salary and Bonus counts in Money in and shows as its own line under Other income on Month. Built-in categories keep their names. Stored in `model.cats`.

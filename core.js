@@ -487,7 +487,9 @@
     const o = opts || {}; const m = monthSummary(txs, key, { proj: { peaMonthly: o.trPea || 0 } }); const by = m.byCat; const mt = txs.filter((t) => t.month === key);
     const inc = sum(incomeCats(), (c) => by[c] || 0); const bonus = Math.min(inc, Math.max(0, o.bonus || 0));
     // direct: a number (all to locked, as before) or by account { la, ld, pea, pee, pc } from the income you add on Month
-    const dBy = o.direct && typeof o.direct === 'object' ? o.direct : { pee: Math.max(0, +o.direct || 0) }; const dv = (k) => Math.max(0, +dBy[k] || 0);
+    const dBy = o.direct && typeof o.direct === 'object' ? o.direct : { pee: Math.max(0, +o.direct || 0) }; const dv = (k) => +dBy[k] || 0; // may be negative: a reversal
+    // ext: money moved into (or out of) an asset from outside what the ledger tracks: changes the asset, never Money in, Left over or the saving rate
+    const eBy = o.ext || {}; const ev = (k) => +eBy[k] || 0; const KNOWN_E = ['la', 'ld', 'pea', 'pee', 'pc']; const extT = r2(sum(Object.keys(eBy), ev));
     const direct = r2(sum(Object.keys(dBy), dv)); const KNOWN_D = ['la', 'ld', 'pea', 'pee', 'pc'];
     const buckets = BUCKET6.map(([id, name]) => {
       const cats = Object.entries(by).filter(([c, v]) => bucket6Of(c) === id && v !== 0).map(([c, v]) => ({ cat: c, amt: r2(-v) })).sort((a, b) => Math.abs(b.amt) - Math.abs(a.amt));
@@ -499,10 +501,10 @@
     const costs = r2(sum(buckets, (b) => b.total)); const spendable = r2(inc - bonus); const left = r2(spendable + bonus + direct - costs);
     const into = (c) => r2(-(by[c] || 0)); const ldds = r2(-sum(mt.filter((t) => t.cat === 'LDDS'), (t) => t.amt));
     const la = into('Livret A'), pea = into('PEA & investments'), locked = into('Epsor (PEE / PERCOL)'); const savings = r2(la + ldds + pea + locked);
-    const cur = r2(left - savings - direct); const total = r2(cur + la + ldds + pea + locked + direct);
-    const directBy = { la: dv('la'), ld: dv('ld'), pea: dv('pea'), pee: dv('pee'), pc: dv('pc') }; const extra = {}; Object.keys(dBy).filter((k) => !KNOWN_D.includes(k) && dv(k)).forEach((k) => { extra[k] = dv(k); directBy[k] = dv(k); }); // other assets you added (gold, other investments...)
+    const cur = r2(left - savings - direct); const total = r2(cur + la + ldds + pea + locked + direct + extT);
+    const directBy = { la: dv('la'), ld: dv('ld'), pea: dv('pea'), pee: dv('pee'), pc: dv('pc') }; const extra = {}; Object.keys(dBy).filter((k) => !KNOWN_D.includes(k) && dv(k)).forEach((k) => { extra[k] = dv(k); directBy[k] = dv(k); }); Object.keys(eBy).filter((k) => !KNOWN_E.includes(k) && ev(k)).forEach((k) => { extra[k] = (extra[k] || 0) + ev(k); }); // other assets you added (gold, other investments...)
     return { key, n: m.n, income: { spendable, bonus: r2(bonus), direct, directBy, total: r2(spendable + bonus + direct) }, costs: { total: costs, buckets }, left, rate: spendable + bonus + direct > 0 ? left / (spendable + bonus + direct) : 0, rateExBonus: spendable + direct > 0 ? (left - bonus) / (spendable + direct) : 0,
-      where: { cur, la: r2(la + directBy.la), ldds: r2(ldds + directBy.ld), pea: r2(pea + directBy.pea), locked: r2(locked + directBy.pee + directBy.pc), lockedPc: directBy.pc, extra, total, expected: left }, byCat: by };
+      where: { cur, la: r2(la + directBy.la + ev('la')), ldds: r2(ldds + directBy.ld + ev('ld')), pea: r2(pea + directBy.pea + ev('pea')), locked: r2(locked + directBy.pee + directBy.pc + ev('pee') + ev('pc')), lockedPc: directBy.pc + ev('pc'), extra, total, expected: left, ext: extT }, byCat: by };
   }
   // net worth, end = start + where it went + market gains. start/end = {cash, la, ld, pea, pee, pc, owed} balances; gains are the change in each savings or investment account not explained by money paid in.
   function bridge(start, end, st) {
