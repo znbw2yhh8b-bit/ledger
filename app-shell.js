@@ -57,7 +57,7 @@
   // ---------- persistence: every read and write goes through Store (storage.js); the pages only see S ----------
   // keys: model, rules, overrides, snapshots, tax, model-backup-2026-11b, stmts/<id>, live/<id> (see README)
   let sync = 'starting'; const dirty = {}, writing = {}, timers = {};
-  const APP_VERSION = '11.7'; // shown under the menu, so you can see which version the iPad runs
+  const APP_VERSION = '11.8'; // shown under the menu, so you can see which version the iPad runs
   const ONLINE = () => Store.backend !== 'local';
   function saveLocal() { /* each change is written by persist, writeStmt or writeLive */ }
   function setSync(x) { const prev = sync; sync = x; ['sync', 'sync-side'].forEach((id) => { const el = document.getElementById(id); if (el) el.outerHTML = syncPill(id === 'sync-side'); }); if (x !== prev && x === 'error') toast('Last save failed'); }
@@ -145,7 +145,11 @@
     const cutoff = S.cfg.cutoff; const open = [], covered = [], inject = []; const used = new Set();
     const byM = {}; txs0.forEach((t) => { (byM[t.month] = byM[t.month] || []).push(t); });
     Object.values(S.live || {}).sort((a, b) => a.date.localeCompare(b.date)).forEach((e) => {
-      const mk = C.budgetMonth(e.date, cutoff); const acct = liveAcct(e);
+      const mk = C.budgetMonth(e.date, cutoff);
+      // entries on an account you keep by hand (cash in hand): never replaced by a statement. Spending and income count in the month; moves between your accounts only move balances.
+      if (e.hand) { const ha = S.cfg.accounts.find((a) => a.key === e.acct); const cat = liveCat(e); if (!ha || cat === 'Between my accounts') return; if (e.amt < 0) open.push(e);
+        inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.name || ha.name).toUpperCase(), det: [], amt: e.amt, cat, acct: e.acct, live: true, hand: true }); return; }
+      const acct = liveAcct(e);
       let cov = isDone(mk);
       if (!cov) { const m = (byM[mk] || []).find((t) => !used.has(t.id) && Math.abs(t.amt - e.amt) < 0.011 && Math.abs(daysBetween(t.date, e.date)) <= 5); if (m) { used.add(m.id); cov = true; } }
       if (!cov && acct === 'SG' && sgTo && e.date <= sgTo) cov = true;
@@ -158,7 +162,7 @@
   function derive() {
     if (typeof refreshRows === 'function') refreshRows();
     const cfg = S.cfg; const today = todayISO();
-    C.setBucket6(cfg.bucket6);
+    C.setCustomCats(cfg.cats); C.setBucket6(cfg.bucket6);
     const txs0 = C.allTransactions({ stmts: S.stmts, settings: { cutoff: cfg.cutoff }, rules: S.rules, overrides: S.overrides });
     const sgTo = Object.values(S.stmts).filter((x) => String(x.account).startsWith('SG') && x.role !== 'savings').map((x) => x.to).sort().pop();
     const isDone = (k) => C.covers(sgTo, C.monthRange(k, cfg.cutoff).to);
@@ -173,7 +177,10 @@
     const arrived = (t) => { const c = (credits[TOPUP[t.cat]] || []).find((u) => !usedC.has(u.id) && Math.abs(u.amt + t.amt) < 0.011 && Math.abs(daysBetween(t.date, u.date)) <= 5); if (c) usedC.add(c.id); return !!c; };
     // a transfer to one of your current accounts that has no statements here (Fortuneo) stays in your cash
     const OWN_BIC = [[/CHEZ:\s*FTNOFRP/i, 'fo']]; const ownTo = (t) => { if (t.amt >= 0 || !String(t.acct).startsWith('SG') || t.cat !== 'Between my accounts') return null; const s = `${t.desc} ${(t.det || []).join(' ')}`; const m = OWN_BIC.find(([re]) => re.test(s)); return m && cfg.accounts.some((a) => a.key === m[1] && a.tier === 'cash') ? m[1] : null; };
-    const txs = txs0.map((t) => (TOPUP[t.cat] && t.amt < 0 && itemM[t.month] && itemM[t.month].has(TOPUP[t.cat]) ? (arrived(t) ? { ...t, cat: 'Between my accounts', topup: t.cat } : { ...t, unmatched: TOPUP[t.cat] }) : ownTo(t) ? { ...t, toOwn: ownTo(t) } : t)).concat(live.inject);
+    // opt-in (Settings): an ATM withdrawal from SG from the chosen date on is a move into a cash account you keep by hand, not spending; what you then spend in cash is entered there
+    const atm = cfg.atm && cfg.atm.to && cfg.accounts.some((a) => a.key === cfg.atm.to) ? cfg.atm : null; const ATM_RE = /RETRAIT\s+(DAB|AU DISTRIBUTEUR|ESPECES)|CASH WITHDRAWAL|\bATM\b/i;
+    const isAtm = (t) => !!atm && t.amt < 0 && String(t.acct).startsWith('SG') && t.date >= (atm.from || '') && !(S.overrides.map || {})[t.id] && ATM_RE.test(`${t.desc} ${(t.det || []).join(' ')}`);
+    const txs = txs0.map((t) => (isAtm(t) ? { ...t, cat: 'Between my accounts', toOwn: atm.to, atm: true } : TOPUP[t.cat] && t.amt < 0 && itemM[t.month] && itemM[t.month].has(TOPUP[t.cat]) ? (arrived(t) ? { ...t, cat: 'Between my accounts', topup: t.cat } : { ...t, unmatched: TOPUP[t.cat] }) : ownTo(t) ? { ...t, toOwn: ownTo(t) } : t)).concat(live.inject);
     const keys = [...new Set(txs.map((t) => t.month))].sort();
     const complete = keys.filter(isDone);
     const refs = M.salaryRefs(txs, keys);

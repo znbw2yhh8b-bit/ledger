@@ -18,7 +18,10 @@
     'Livret A': 'saving', 'LDDS': 'saving', 'Livret A & LDDS': 'saving', 'PEA & investments': 'saving', 'Epsor (PEE / PERCOL)': 'saving', 'Other own accounts': 'saving', 'Between my accounts': 'internal',
   };
   const RENAMED = { 'Transport & travel': 'Transport' };
-  const bucketOf = (cfg, c) => ((cfg.bucketMap || {})[c]) || DEFAULT_MAP[c] || 'lifestyle';
+  const LEG6 = { home: 'essentials', everyday: 'essentials', lifestyle: 'lifestyle', trips: 'lifestyle', family: 'family', tax: 'tax' };
+  const GRP_B = { in: 'income', save: 'saving', own: 'internal' };
+  // your own categories: income, saving and between-my-accounts follow their type; spending follows the bucket you chose
+  const bucketOf = (cfg, c) => ((cfg.bucketMap || {})[c]) || DEFAULT_MAP[c] || (C.isCustomCat(c) ? GRP_B[C.catGroup(c)] || LEG6[C.customBucket(c)] || 'lifestyle' : 'lifestyle');
 
   // a line can be flagged as a one-off when it is spending or occasional income (not pay, not a top-up of a spending account)
   const NOFLAG = ['Salary', 'Bonus', 'Spent via Revolut', 'Spent via Trade Republic'];
@@ -202,7 +205,7 @@
       v: A_VERSION, cutoff: 23, buffer: 3000, trPea: 250, netPay: 4757, swr: 0.04, balanceFirst: true, paul: { base: 8500, asOf: '2026-10-22' },
       runMonths: 6, basis: 'runrate',
       targets: { essentials: 0.50, lifestyle: 0.20, family: 0.12, saving: 0.18 },
-      bucketMap: {}, assume: defaultAssume(),
+      bucketMap: {}, cats: [], atm: null, assume: defaultAssume(),
       accounts: [
         { key: 'sg', name: 'SG current account ••2341', tier: 'cash', balance: 1394, asOf: '2026-11-02' },
         { key: 'tr', name: 'Trade Republic cash', tier: 'cash', balance: 340, asOf: '2026-11-02' },
@@ -397,7 +400,7 @@
   // an actual column (closed cycle, or the current cycle so far) from a statement
   const LOCK_PC = /PERCOL|PER COL/i;
   function colFromStatement(st, key, kind, txs) {
-    const by = st.byCat || {}; const oth = by['Other income & refunds'] || 0; const direct = st.income.direct || 0; const cost = zeroCost(); const cats = {};
+    const by = st.byCat || {}; const oth = C.otherIncome(by); const direct = st.income.direct || 0; const cost = zeroCost(); const cats = {};
     Object.entries(by).forEach(([c, v]) => { const b = C.bucket6Of(c); if (b && v) { cost[b] += -v; cats[c] = (cats[c] || 0) - v; } });
     const costT = sumO(cost); const w = st.where; let pc = 0; (txs || []).filter((t) => t.month === key && t.cat === 'Epsor (PEE / PERCOL)' && t.amt < 0 && LOCK_PC.test(`${t.desc} ${(t.det || []).join(' ')}`)).forEach((t) => { pc += -t.amt; });
     pc += w.lockedPc || 0; const assets = { cash: w.cur, la: w.la, ld: w.ldds, pea: w.pea, pee: w.locked - pc, pc, other: 0 }; Object.entries(w.extra || {}).forEach(([k, v]) => { assets[k] = (assets[k] || 0) + v; });

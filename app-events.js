@@ -16,7 +16,7 @@
     if (act === 'q-mode') { ui.qmode = v; render(); return; }
     if (act === 'pi-del') { if (ui.armed !== v) { ui.armed = v; render(); return; } ui.armed = null; const pi = (S.overrides.paidIn || {}); const old = pi[v]; if (!old) return; delete pi[v]; persist('overrides'); changed(); toast('Income deleted', () => { S.overrides.paidIn = S.overrides.paidIn || {}; S.overrides.paidIn[old.id] = old; persist('overrides'); changed(); }); return; }
     if (act === 'q-cat') { ui.qcat = v; document.querySelectorAll('.q-cat').forEach((x) => { const on = x.dataset.v === v; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); return; }
-    if (act === 'live-del') { if (ui.armed !== v) { ui.armed = v; render(); return; } ui.armed = null; delete S.live[v]; await deleteLive(v); changed(); toast('Entry deleted'); return; }
+    if (act === 'live-del') { if (ui.armed !== v) { ui.armed = v; render(); return; } ui.armed = null; const pr = S.live[v] && S.live[v].pair; const ids = pr ? Object.values(S.live).filter((e) => e.pair === pr).map((e) => e.id) : [v]; for (const id of ids) { delete S.live[id]; await deleteLive(id); } changed(); toast('Entry deleted'); return; }
     if (act === 'copy-url') { const t = document.getElementById('url-t'); try { await navigator.clipboard.writeText(t.textContent); toast('Copied'); } catch (e) { const r = document.createRange(); r.selectNodeContents(t); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); toast('Selected: copy it from the menu'); } return; }
     if (act === 'open-away') { ui.dOpen['set-away'] = true; return; }
     if (act === 'away-add') { const g = (id) => document.getElementById(id).value; const iso = (id) => { const m = g(id + '-m'); const last = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(); return `${m}-${String(Math.min(+g(id + '-d'), last)).padStart(2, '0')}`; }; const f = iso('aw-from'), t = iso('aw-to'); if (t < f) return toast('The end is before the start'); const w = cfg.away = cfg.away || { away: [], home: [] }; const k = g('aw-kind'); (w[k] = w[k] || []).push([f, t]); persist('model'); changed(); return; }
@@ -116,7 +116,7 @@
     if (t.dataset.acc) {
       const a = cfg.accounts.find((x) => x.key === t.dataset.acc); if (!a) return; const f = t.dataset.f;
       if (f === 'cur') { const fx = fxNow(); if (t.value === 'USD') { a.cur = 'USD'; a.balCur = fx ? C.r2((+a.balance || 0) / fx.r) : +a.balance || 0; usdSync(); fxDaily(); } else { delete a.cur; delete a.balCur; delete a.fxAt; } persist('model'); changed(); toast(t.value === 'USD' ? `${a.name} is now kept in dollars: type its balance in $` : `${a.name} is back in euros`); return; }
-      if (f === 'opened') { if (t.value) a.opened = t.value; else delete a.opened; } else if (f === 'avail') { a.avail = t.value; if (t.value !== 'locked') delete a.unlock; } else if (f === 'unlock') { if (t.value) a.unlock = t.value; else delete a.unlock; } else if (f === 'name') a.name = t.value; else if (f === 'tier') a.tier = t.value; else if (f === 'cap') a.cap = isNaN(v) || v <= 0 ? undefined : v; else if (!isNaN(v)) a[f] = v / 100;
+      if (f === 'opened') { if (t.value) a.opened = t.value; else delete a.opened; } else if (f === 'avail') { a.avail = t.value; if (t.value !== 'locked') delete a.unlock; } else if (f === 'unlock') { if (t.value) a.unlock = t.value; else delete a.unlock; } else if (f === 'name') a.name = t.value; else if (f === 'tier') { a.tier = t.value; if (a.tier !== 'cash') delete a.hand; } else if (f === 'hand') { if (t.checked) a.hand = true; else delete a.hand; if (S.cfg.atm && S.cfg.atm.to === a.key && !t.checked) S.cfg.atm = null; } else if (f === 'cap') a.cap = isNaN(v) || v <= 0 ? undefined : v; else if (!isNaN(v)) a[f] = v / 100;
       persist('model'); changed(); return;
     }
     if (t.dataset.bk6) { const c = t.dataset.bk6, b = t.value; cfg.bucket6 = cfg.bucket6 || {}; if (b === ({ ...C.BUCKET6_OF })[c]) delete cfg.bucket6[c]; else cfg.bucket6[c] = b; const LEG = { home: 'essentials', everyday: 'essentials', lifestyle: 'lifestyle', trips: 'lifestyle', family: 'family', tax: 'tax' }; cfg.bucketMap = cfg.bucketMap || {}; if (LEG[b] === M.DEFAULT_MAP[c]) delete cfg.bucketMap[c]; else cfg.bucketMap[c] = LEG[b]; persist('model'); changed(); return; }
@@ -136,14 +136,13 @@
     ev.preventDefault(); const f = ev.target; const cfg = S.cfg; const t = todayISO();
     if (f.id === 'q-form') {
       const a = num(document.getElementById('q-amt').value); if (isNaN(a) || a === 0) return toast('Type an amount');
-      addLive({ cents: Math.round(Math.abs(a) * 100), cat: ui.qcat, merchant: document.getElementById('q-merchant').value, date: document.getElementById('q-date').value || t, src: 'app' });
+      addLive({ cents: Math.round(Math.abs(a) * 100), cat: ui.qcat, merchant: document.getElementById('q-merchant').value, date: document.getElementById('q-date').value || t, src: 'app', from: (document.getElementById('q-from') || {}).value || '' });
       const q = document.getElementById('q-amt'); if (q) q.focus(); return;
     }
     if (f.id === 'pi-form') {
       const a = num(document.getElementById('pi-amt').value); if (isNaN(a) || a <= 0) return toast('Type an amount');
-      const e = { id: 'p' + Date.now().toString(36) + uid8().slice(0, 4), date: document.getElementById('pi-date').value || t, amt: C.r2(a), to: ui.pito || 'pee', name: document.getElementById('pi-name').value.trim(), at: Date.now() };
-      S.overrides.paidIn = S.overrides.paidIn || {}; S.overrides.paidIn[e.id] = e; persist('overrides'); changed();
-      toast(`Added ${eur(e.amt, 2)} into ${(PAID_TO_F().find(([k]) => k === e.to) || [0, ''])[1]}`); ui.sheetOpen = false; render(); return;
+      const to = addIncome({ amt: C.r2(a), dest: (document.getElementById('pi-to') || {}).value || ui.pito || incomeDestDefault(), cat: (document.getElementById('pi-cat') || {}).value || 'Other income & refunds', name: document.getElementById('pi-name').value.trim(), date: document.getElementById('pi-date').value || t });
+      toast(`Added ${eur(C.r2(a), 2)} into ${to}`); ui.sheetOpen = false; render(); return;
     }
     if (f.id === 'xcheck') {
       let n = 0; const typed = []; f.querySelectorAll('[data-xacct]').forEach((el) => { const val = num(el.value); if (isNaN(val)) return; const a = acct(el.dataset.xacct); if (isUsd(a)) { a.balCur = val; a.balance = fxNow() ? C.r2(val * fxNow().r) : a.balance; } else a.balance = val; a.asOf = t; typed.push(a.key); n++; });
@@ -159,9 +158,9 @@
       cfg.goals.push({ id: uid8(), name, target, keys: [key], ...(by ? { by } : {}) }); persist('model'); changed(); toast('Goal added'); return;
     }
     if (f.id === 'acc-form') {
-      const name = document.getElementById('a-name').value.trim(); const tier = document.getElementById('a-tier').value; const bal = num(document.getElementById('a-bal').value);
+      const name = document.getElementById('a-name').value.trim(); const tier = document.getElementById('a-tier').value; const hand = tier === 'cash' && !!(document.getElementById('a-hand') || {}).checked; const bal = num(document.getElementById('a-bal').value);
       if (!name) return; const key = 'a' + uid8(); const usd = document.getElementById('a-cur') && document.getElementById('a-cur').value === 'USD'; const b0 = isNaN(bal) ? 0 : bal;
-      cfg.accounts.push({ key, name, tier, balance: usd ? (fxNow() ? C.r2(b0 * fxNow().r) : b0) : b0, asOf: t, ...(usd ? { cur: 'USD', balCur: b0 } : {}), ...(tier === 'invest' ? { ret: 0.06, vol: 0.15 } : tier === 'savings' ? { ret: 0.017 } : tier === 'other' ? { ret: 0, vol: 0 } : {}) });
+      cfg.accounts.push({ key, name, tier, ...(hand ? { hand: true, past: { until: C.addMonths(tmThis(), -1), bal: 0 } } : {}), balance: usd ? (fxNow() ? C.r2(b0 * fxNow().r) : b0) : b0, asOf: t, ...(usd ? { cur: 'USD', balCur: b0 } : {}), ...(tier === 'invest' ? { ret: 0.06, vol: 0.15 } : tier === 'savings' ? { ret: 0.017 } : tier === 'other' ? { ret: 0, vol: 0 } : {}) });
       persist('model'); changed(); if (usd) fxDaily(); toast(usd ? `Account added in dollars${fxNow() ? ` (≈ ${eur(C.r2(b0 * fxNow().r))})` : ''}` : 'Account added'); return;
     }
   });

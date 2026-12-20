@@ -142,6 +142,14 @@ The app then saves every change to Supabase and reloads changes from other devic
 
 **Another backend:** write an object with `init`, `get`, `set`, `list` and `remove` in `storage.js`, and pick it in the `Store` line at the bottom. No page needs to change.
 
+## Changes in v11.8
+
+- **Your own categories** (Settings, My categories): add income or spending categories, rename or delete the ones you added. Every income category beyond Salary and Bonus counts in Money in and shows as its own line under Other income on Month. Built-in categories keep their names. Stored in `model.cats`.
+- **Income into any account**: the + sheet's Income tab has a category and a "Received in" list: current accounts (stands in until the statement shows the same amount), cash accounts kept by hand, savings and investments (paid straight in, as before).
+- **Cash in hand**: tick "By hand" on a cash account (or add one that way). Spending can be "Paid from" it, income "Received in" it, and "Move cash" moves money between two such accounts. Its Wealth balance = last cycle-end balance + your entries; the typed balance is only a check. Entries are `live/<id>` with `hand: true, acct: <key>`.
+- **ATM withdrawals** (Settings, Cash in hand): opt-in, from a date you choose, an SG ATM withdrawal is a move into the chosen cash account instead of spending. Stored in `model.atm`.
+- **The balance check follows the accounts list**: month close, the balance sheet, Data freshness and Wealth now cover every account (except owed-to-you and the rent deposit); an account without bank files needs a typed value each close, whatever its type. The balance sheet lists zero balances too.
+
 ## Changes in v11.7
 
 - The forecast starts from the latest closed cycle (closed on Update), with Wealth's balances at its end. The rest of that fiscal year is the first column, FY27E ("1A + 11F"): each line's year total less what the closed cycles already show (a bonus half or participation already paid is not planned again), so the year adds up to the assumption. Then five full fiscal years. From an October close it is five full years, as before.

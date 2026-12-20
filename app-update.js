@@ -1,11 +1,14 @@
 'use strict';
   // ---------- month close ----------
+  // does this account need a value typed at each close? Market-valued ones always; any other when no statement file covers it. The rent deposit never moves.
+  const acctHasFiles = (a) => Object.values(S.stmts || {}).some((x) => (x.acctKey || ({ REV: 'rev', TR: 'tr' })[x.account] || (String(x.account).startsWith('SG') && x.role !== 'savings' ? 'sg' : null)) === a.key);
+  const needsTyped = (a) => a.tier !== 'receivable' && a.key !== 'dep' && (['invest', 'locked'].includes(a.tier) || !acctHasFiles(a));
   function closeInfo() {
     const cfg = S.cfg; const cur = C.budgetMonth(D.today, cfg.cutoff); const key = C.addMonths(cur, -1); const r = C.monthRange(key, cfg.cutoff);
     const todo = D.txs.filter((t) => t.month === key && t.cat === 'To classify').length;
-    // values only you can give: market-valued accounts, and a current account with no bank files here (Fortuneo). Accounts with statements are checked, not typed.
-    const hasFiles = (a) => Object.values(S.stmts || {}).some((x) => (x.acctKey || ({ REV: 'rev', TR: 'tr' })[x.account] || (String(x.account).startsWith('SG') && x.role !== 'savings' ? 'sg' : null)) === a.key);
-    const stale = cfg.accounts.filter((a) => (['invest', 'locked'].includes(a.tier) || (a.tier === 'cash' && !hasFiles(a))) && (a.asOf || '') < r.to && +a.balance !== 0);
+    // the list follows the accounts: every account except the ones owed to you and the rent deposit needs a typed value when it has no bank files here
+    // (market-valued accounts always do). Accounts with statements are checked against them instead.
+    const stale = cfg.accounts.filter((a) => needsTyped(a) && (a.asOf || '') < r.to && +a.balance !== 0);
     const snap = D.snaps.some(([d]) => d >= r.to);
     // step 3 is the Reconcile card on Wealth for this cycle: current accounts, Livret A and LDDS at the cycle end against the statements, after what you booked
     let wc = null; try { wc = wActCols().find((c) => c.key === key && c.kind === 'A') || null; } catch (e) { wc = null; }
@@ -126,7 +129,7 @@
   // step 4 and the page button open the same sheet
   function balSheetHtml() {
     if (!ui.balSheet) return '';
-    const keys = S.cfg.accounts.filter((a) => a.tier !== 'receivable' && (+a.balance || 0) !== 0).map((a) => a.key);
+    const keys = S.cfg.accounts.filter((a) => a.tier !== 'receivable').map((a) => a.key);
     return `<div class="sheet-bg" data-act="bal-close"></div><section class="sheet" id="bal" role="dialog" aria-modal="true" aria-label="Update balances"><div class="card-h"><h2>Update balances</h2><button type="button" class="btn-ghost" data-act="bal-close">Close</button></div>${balances(keys)}</section>`;
   }
   function vClose() {
@@ -166,7 +169,7 @@
     const last = (f) => D.txs.filter(f).reduce((m, t) => (t.date > m ? t.date : m), '');
     const ap = Object.values(S.live || {}).filter((e) => e.src === 'applepay').reduce((m, e) => (e.date > m ? e.date : m), '');
     const apN = Object.values(S.live || {}).filter((e) => e.src === 'applepay' && e.date >= D.now.r.from).length;
-    const accs = S.cfg.accounts.filter((a) => ['cash', 'savings', 'invest', 'locked'].includes(a.tier) && +a.balance !== 0 && a.asOf).map((a) => a.asOf).sort();
+    const accs = S.cfg.accounts.filter((a) => needsTyped(a) && +a.balance !== 0 && a.asOf).map((a) => a.asOf).sort();
     return [
       { id: 'sg', name: 'Société Générale', last: D.sgTo, sub: 'Current account lines', how: 'pick' },
       { id: 'rev', name: 'Revolut', last: last((t) => t.acct === 'REV' && !t.live), sub: 'Card lines by category', how: 'pick' },

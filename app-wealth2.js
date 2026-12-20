@@ -71,7 +71,11 @@
     // market-valued accounts during the cycle: the value at the last cycle end plus what was paid in since; no gain until the next cycle-end value
     if (!book) { if (s0.v == null) return { v: +a.balance || 0, d: a.asOf || null, how: 'value typed' }; const pin = wFlowIn(a.key, e0, D.today); return { v: C.r2(s0.v + pin), d: D.today, how: fmtDate(e0) + ' value' + (Math.abs(pin) >= 0.005 ? ' + paid in since' : '') }; }
     // current accounts, Livret A, LDDS: the balance at the last cycle end, plus the lines and the Apple Pay entries since; what you type is only a check
-    if (s0.v == null) return { v: +a.balance || 0, d: a.asOf || null, how: 'typed (no balance at ' + fmtDate(e0) + ')' };
+    if (s0.v == null) {
+      // an account kept by hand with no balance at the last cycle end: what you typed, plus the entries added after that day
+      if (a.hand) { const mv = wMoves(a, a.asOf || '1970-01-01', D.today); return { v: C.r2((+a.balance || 0) + mv.v), d: D.today, how: 'typed ' + fmtDate(a.asOf) + (mv.n ? ` + ${mv.n} entr${mv.n === 1 ? 'y' : 'ies'}` : '') }; }
+      return { v: +a.balance || 0, d: a.asOf || null, how: 'typed (no balance at ' + fmtDate(e0) + ')' };
+    }
     const f = wFlowAt(a, e0, s0.v, D.today); return { v: f.v, d: D.today, how: fmtDate(e0) + ' + ' + f.n + ' line' + (f.n === 1 ? '' : 's') + (f.live ? ` + ${f.live} Apple Pay` : '') };
   }
   // an account's balance on a day from the flows: its balance at a cycle end, plus its own lines and the Apple Pay entries not yet on a statement
@@ -140,13 +144,17 @@
   function wAcctLines(a, from, to) { const m = new Map(); Object.values(S.stmts || {}).filter((x) => wStKey(x) === a.key).forEach((x) => (x.tx || []).forEach((t) => { if (t.date > from && t.date <= to) m.set(t.id || t.date + t.amt + t.desc, t); })); return [...m.values()]; }
   // reconciliation figures keep the cents: brackets for a negative, a dash for zero
   const rcN = (v) => (v == null ? '<span class="muted">–</span>' : Math.abs(v) < 0.005 ? '<span class="muted">–</span>' : (v < 0 ? '(' : '') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (v < 0 ? ')' : ''));
+  // entries you added on an account you keep by hand (spending, income, moves), after one day up to and including another
+  const handLines = (key, from, to) => Object.values(S.live || {}).filter((e) => e.hand && e.acct === key && e.date > from && e.date <= to);
   // an account's own moves between two days: its statement lines; for a Livret A or LDDS with no statement of its own over the days, the SG transfers to and from it
   function wMoves(a, from, to) {
     const own = Object.values(S.stmts || {}).some((x) => wStKey(x) === a.key && x.from <= C.dayAdd(from, 1) && C.covers(x.to, to));
     const cat = { la: 'Livret A', ld: 'LDDS' }[a.key];
     if (cat && !own) { const ls = D.txs.filter((t) => t.cat === cat && String(t.acct).startsWith('SG') && t.date > from && t.date <= to); return { n: ls.length, v: -C.sum(ls, (t) => +t.amt || 0), how: 'SG transfers' }; }
     // an own account with no files here (Fortuneo): the SG transfers sent to it
-    if (!Object.values(S.stmts || {}).some((x) => wStKey(x) === a.key)) { const ls = D.txs.filter((t) => t.toOwn === a.key && t.date > from && t.date <= to); return { n: ls.length, v: -C.sum(ls, (t) => +t.amt || 0), how: 'SG transfers' }; }
+    // an own account with no files here (Fortuneo, cash in hand): the SG transfers sent to it, and the entries you added on it
+    if (!Object.values(S.stmts || {}).some((x) => wStKey(x) === a.key)) { const ls = D.txs.filter((t) => t.toOwn === a.key && t.date > from && t.date <= to); const hl = handLines(a.key, from, to);
+      return { n: ls.length + hl.length, v: -C.sum(ls, (t) => +t.amt || 0) + C.sum(hl, (e) => +e.amt || 0), how: hl.length ? (ls.length ? 'SG transfers and your entries' : 'your entries') : 'SG transfers' }; }
     const ls = wAcctLines(a, from, to); return { n: ls.length, v: C.sum(ls, (t) => +t.amt || 0), fx: C.sum(ls.filter((t) => /Exchange rate effect/.test(t.desc || '')), (t) => +t.amt || 0), how: 'statement lines' };
   }
   // one group (current accounts, Livret A, LDDS) for one ended cycle: each account from the previous cycle end to this one

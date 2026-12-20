@@ -85,6 +85,14 @@
     ['Between my accounts', 'own', 0],
     ['To classify', 'todo', 0],
   ];
+  // categories you add in Settings (cfg.cats: [{ name, group: in | everyday | save | own, bucket }]) sit after the built-in ones; the built-in list stays as it is
+  const BASE_CATS = CATS.slice(); let CUSTOM = {};
+  function setCustomCats(list) {
+    CATS.length = 0; BASE_CATS.forEach((c) => CATS.push(c)); CUSTOM = {};
+    (list || []).forEach((x) => { if (!x || !x.name || CATS.some((c) => c[0] === x.name)) return; const g = ['in', 'save', 'own'].includes(x.group) ? x.group : 'everyday'; CATS.push([x.name, g, 0]); CUSTOM[x.name] = x; });
+  }
+  const customBucket = (c) => (CUSTOM[c] && CUSTOM[c].group !== 'in' ? CUSTOM[c].bucket || 'lifestyle' : null);
+  const isCustomCat = (c) => !!CUSTOM[c];
   const GROUPS = { in: 'Income', fixed: 'Fixed costs', everyday: 'Everyday spending', family: 'Family', tax: 'Tax', save: 'Saving & investing', own: 'Between my accounts', todo: 'To classify' };
   const catGroup = (c) => (CATS.find((x) => x[0] === c) || [0, 'todo'])[1];
   // Top-up categories: money sent to a spending account. When that account's own export is imported
@@ -465,8 +473,11 @@
   }
   const CAT_ALIAS = { 'Card bill (Amex)': 'Card bill (closed)' };
   let B6_OVR = {}; const setBucket6 = (m) => { B6_OVR = m || {}; }; // your own category to bucket choices (Settings); empty = the table above
-  const bucket6Of = (c) => B6_OVR[c] || BUCKET6_OF[c] || (['in', 'save', 'own'].includes(catGroup(c)) ? null : 'lifestyle');
-  const INCOME_CATS = ['Salary', 'Bonus', 'Other income & refunds'];
+  const bucket6Of = (c) => B6_OVR[c] || BUCKET6_OF[c] || customBucket(c) || (['in', 'save', 'own'].includes(catGroup(c)) ? null : 'lifestyle');
+  // income categories: Salary, Bonus, then every other category of type income (built-in 'Other income & refunds' and your own)
+  const incomeCats = () => CATS.filter((c) => c[1] === 'in').map((c) => c[0]);
+  const otherIncomeCats = () => incomeCats().filter((c) => c !== 'Salary' && c !== 'Bonus');
+  const otherIncome = (by) => r2(sum(otherIncomeCats(), (c) => (by || {})[c] || 0));
   const median = (a) => { const v = a.filter((x) => isFinite(x)).sort((x, y) => x - y); if (!v.length) return 0; const m = Math.floor(v.length / 2); return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
   const TAPTAP = /TAPTAP/i;
   // opts: { trPea (PEA part of the Trade Republic transfer), bonus (bonus part of pay, from the month's P&L), direct (paid straight into a savings or locked account, e.g. participation) }
@@ -474,7 +485,7 @@
   // Where it went (To assets): current accounts, Livret A, LDDS, PEA, locked (PEE/PERCOL). Money paid straight into savings counts in Money in, so the total of To assets is Left over.
   function statement(txs, key, opts) {
     const o = opts || {}; const m = monthSummary(txs, key, { proj: { peaMonthly: o.trPea || 0 } }); const by = m.byCat; const mt = txs.filter((t) => t.month === key);
-    const inc = sum(INCOME_CATS, (c) => by[c] || 0); const bonus = Math.min(inc, Math.max(0, o.bonus || 0));
+    const inc = sum(incomeCats(), (c) => by[c] || 0); const bonus = Math.min(inc, Math.max(0, o.bonus || 0));
     // direct: a number (all to locked, as before) or by account { la, ld, pea, pee, pc } from the income you add on Month
     const dBy = o.direct && typeof o.direct === 'object' ? o.direct : { pee: Math.max(0, +o.direct || 0) }; const dv = (k) => Math.max(0, +dBy[k] || 0);
     const direct = r2(sum(Object.keys(dBy), dv)); const KNOWN_D = ['la', 'ld', 'pea', 'pee', 'pc'];
@@ -532,7 +543,7 @@
     // a bucket's usual is the median of its monthly totals (a real month), not the sum of its category medians, which reads low for lumpy categories; the gap shows as Other under the bucket
     const bucketRows = BUCKET6.map(([id, name]) => ({ id, name, amt: r2(median(rows.map((r) => (r.costs.buckets.find((b) => b.id === id) || {}).total || 0))) }));
     // usual money in = usual pay + usual other income (refunds and the like), each its own median, so the total is the sum of its rows
-    const othOf = (r) => r.byCat['Other income & refunds'] || 0; const other = r2(median(rows.map(othOf))), pay = r2(median(rows.map((r) => r.income.spendable - r.income.bonus - othOf(r))));
+    const othOf = (r) => otherIncome(r.byCat); const other = r2(median(rows.map(othOf))), pay = r2(median(rows.map((r) => r.income.spendable - r.income.bonus - othOf(r))));
     return { n: pick.length, keys: pick.map((m) => m.key), pay, other, spendable: r2(pay + other), costs: r2(sum(bucketRows, (x) => x.amt)), buckets: bucketRows, cats: catRows };
   }
   // the plan's cost defaults: the usual month of each category, as a year
@@ -603,7 +614,7 @@
   const cumul = (a, upTo) => { let s = 0; return a.map((v, i) => (upTo != null && i > upTo ? null : (s += v))); };
   // the median of several running totals, day by day (a curve shorter than len keeps its last value)
   const medCurve = (curves, len) => Array.from({ length: len }, (_, i) => (curves.length ? median(curves.map((c) => c[Math.min(i, c.length - 1)])) : null));
-  const Core = { setBucket6, dayIdx, dayAdd, dayArr, flexDays, cumul, medCurve, savingsHistory, netPay, netPayCalc, effRecurring, monthlyEq, recurringPart, planBills, planCosts, defaults, mergeSettings, fixedEverydayBudget, parseCSV, csvToTx, CATS, GROUPS, RULES, TOPUPS, catGroup, classify, categorise, suggestKeyword, merchant, budgetMonth, monthRange, covers, allTransactions, monthSummary, detectRecurring, incomeTax, bareme, marginalRate, budgetFor, addMonths, ymKey, monthLabel, BUCKET6, BUCKET6_OF, bucket6Of, statement, bridge, daysAway, usualMonth, planSeed, spendingSplit, WATCH_DEFAULT, watched, ratios, metrics, subsChange, paulOwed, median, fmtDate, titleCase, r2, sum, hash, MONTHS };
+  const Core = { setCustomCats, customBucket, isCustomCat, incomeCats, otherIncomeCats, otherIncome, setBucket6, dayIdx, dayAdd, dayArr, flexDays, cumul, medCurve, savingsHistory, netPay, netPayCalc, effRecurring, monthlyEq, recurringPart, planBills, planCosts, defaults, mergeSettings, fixedEverydayBudget, parseCSV, csvToTx, CATS, GROUPS, RULES, TOPUPS, catGroup, classify, categorise, suggestKeyword, merchant, budgetMonth, monthRange, covers, allTransactions, monthSummary, detectRecurring, incomeTax, bareme, marginalRate, budgetFor, addMonths, ymKey, monthLabel, BUCKET6, BUCKET6_OF, bucket6Of, statement, bridge, daysAway, usualMonth, planSeed, spendingSplit, WATCH_DEFAULT, watched, ratios, metrics, subsChange, paulOwed, median, fmtDate, titleCase, r2, sum, hash, MONTHS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof window !== 'undefined' ? window : globalThis);
 

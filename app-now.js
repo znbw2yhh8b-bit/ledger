@@ -57,7 +57,7 @@
     const fixedUsual = Math.max(0, D.rr.avg.essentials + D.rr.avg.lifestyle - usualFlex);
     return { key, r, list, lines, covered, otherL, spent, byCat, budget, usualFlex, total, day, left: budget - spent, pace: day / total, proj: day >= 3 ? spent / (day / total) : null, fixedUsual };
   }
-  function addLive({ cents, cat, merchant, date, src }) {
+  function addLive({ cents, cat, merchant, date, src, from }) {
     if (!(cents > 0)) { toast('No amount came through. In the shortcut, Calculate must use the payment’s Amount × 100, rounded to Ones.'); return null; }
     const amt = -Math.abs(cents) / 100; const m = (merchant || '').trim();
     let c = cat;
@@ -65,6 +65,7 @@
     const dup = Object.values(S.live || {}).find((e) => Math.abs(e.amt - amt) < 0.005 && (e.merchant || '') === m && Date.now() - (e.at || 0) < 180000);
     if (dup) { toast('Already added a moment ago'); return null; }
     const e = { id: 'l' + Date.now().toString(36) + uid8().slice(0, 4), date: date || todayISO(), amt: C.r2(amt), cat: c, merchant: m, src: src || 'app', at: Date.now(), _q: true };
+    if (from && handAccts().some((a) => a.key === from)) { e.hand = true; e.acct = from; e.kind = 'spend'; }
     S.live = S.live || {}; S.live[e.id] = e; ui.fresh = e.id; writeLive(e); changed();
     toast(`Added ${eur(-e.amt, 2)}${m ? ` at ${C.titleCase(m)}` : ''} · ${e.cat}`); return e;
   }
@@ -124,24 +125,21 @@
   function watchedMonth(key, txs, ctx) { const st = C.statement(txs, key, { trPea: S.cfg.trPea }); return C.watched(st, txs, key, ctx); }
   // quick add lives in a sheet opened from the + in the header
   function sheetHtml() {
-    if (!ui.sheetOpen) return ''; const inc = ui.qmode === 'income'; ui.pito = ui.pito || 'pee';
-    return `<div class="sheet-bg" data-act="sheet-close"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="${inc ? 'Add income' : 'Add a purchase'}"><div class="card-h"><h2>${inc ? 'Add income' : 'Add a purchase'}</h2><button type="button" class="btn-ghost" data-act="sheet-close">Close</button></div>
-      <div class="seg-ctl q-mode" role="group" aria-label="Type"><button type="button" class="${inc ? '' : 'on'}" data-act="q-mode" data-v="spend" aria-pressed="${!inc}">Spending</button><button type="button" class="${inc ? 'on' : ''}" data-act="q-mode" data-v="income" aria-pressed="${inc}">Income</button></div>
-      <p class="muted sm">${inc ? 'Paid straight into savings, e.g. participation' : 'Cash, or before it reaches a statement'}</p>
-      ${inc ? `<form id="pi-form" class="qadd" autocomplete="off">
-        <label class="q-amt"><span class="sr">Amount in euros</span><span class="q-eur">€</span><input id="pi-amt" class="inp num" inputmode="decimal" placeholder="0" required></label>
-        <select id="pi-to" class="sel inp" aria-label="Goes to">${PAID_TO_F().map(([k, l]) => `<option value="${k}" ${ui.pito === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-        <input id="pi-name" class="inp" placeholder="What, e.g. Participation 2026" aria-label="What">
-        <input id="pi-date" class="inp" type="date" value="${D.today}" aria-label="Date">
-        <button class="btn q-go" type="submit">${icon('plus', 'sm')} Add</button>
-      </form></section>` : ''}
-      ${inc ? '' : `<form id="q-form" class="qadd" autocomplete="off">
+    if (!ui.sheetOpen) return ''; const hand = handAccts(); const mode = ui.qmode === 'income' ? 'income' : ui.qmode === 'move' && hand.length > 1 ? 'move' : 'spend';
+    const title = { spend: 'Add a purchase', income: 'Add income', move: 'Move cash' }[mode];
+    const note = { spend: hand.length ? 'On a card, before it reaches a statement, or paid from cash' : 'Cash, or before it reaches a statement', income: 'Into a current account, cash, savings or investments', move: 'Between your cash accounts' }[mode];
+    const modes = [['spend', 'Spending'], ['income', 'Income']].concat(hand.length > 1 ? [['move', 'Move cash']] : []);
+    const from = hand.length ? `<select id="q-from" class="sel inp" aria-label="Paid from"><option value="">Card, as usual</option>${hand.map((a) => `<option value="${a.key}" ${ui.qfrom === a.key ? 'selected' : ''}>${esc(acctNm(a))}</option>`).join('')}</select>` : '';
+    return `<div class="sheet-bg" data-act="sheet-close"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><div class="card-h"><h2>${title}</h2><button type="button" class="btn-ghost" data-act="sheet-close">Close</button></div>
+      <div class="seg-ctl q-mode" role="group" aria-label="Type">${modes.map(([k, l]) => `<button type="button" class="${mode === k ? 'on' : ''}" data-act="q-mode" data-v="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
+      <p class="muted sm">${note}</p>
+      ${mode === 'income' ? incomeForm() : mode === 'move' ? moveForm(hand) : `<form id="q-form" class="qadd" autocomplete="off">
         <label class="q-amt"><span class="sr">Amount in euros</span><span class="q-eur">€</span><input id="q-amt" class="inp num" inputmode="decimal" placeholder="0" required></label>
         <div class="q-cats" role="group" aria-label="Category">${FLEX.map((c) => `<button type="button" class="q-cat ${ui.qcat === c ? 'on' : ''}" data-act="q-cat" data-v="${esc(c)}" aria-pressed="${ui.qcat === c}">${esc(SHORT_CAT[c] || c)}</button>`).join('')}</div>
         <input id="q-merchant" class="inp" placeholder="Where" aria-label="Where (optional)">
-        <input id="q-date" class="inp" type="date" value="${D.today}" aria-label="Date">
+        ${from}<input id="q-date" class="inp" type="date" value="${D.today}" aria-label="Date">
         <button class="btn q-go" type="submit">${icon('plus', 'sm')} Add</button>
-      </form></section>`}`;
+      </form>`}</section>`;
   }
   function shortcutHtml() {
     const tmpl = `${ART_URL}#add-`;

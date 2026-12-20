@@ -119,7 +119,7 @@
     const bucketRows = C.BUCKET6.map(([b, n]) => { const o = !!open[b]; return row('ot-bk', `<button type="button" class="bk-t" data-act="bk-open" data-v="${b}" aria-expanded="${o}">${icon(o ? 'chevD' : 'chevR', 'sm')}${esc(n)}</button>`, A.cost[b], uB(b)) + (o ? catRows(b) : ''); }).join('');
     const assetRows = MASSET.concat(PAID_TO_F().filter(([k]) => !MASSET.some(([m]) => m === k) && Math.abs(A.assets[k] || 0) >= 0.5)).map(([k, n]) => row('', esc(n), A.assets[k] || 0, null)).join('');
     const stmt = `<div class="tm-w ot-w m-w"><table class="tm-t ot-t m-t"><thead><tr><th scope="col" class="tm-l">EUR</th><th class="num${closed ? '' : ' tm-now'}" scope="col">${esc(codeA)}</th><th class="num tm-u" scope="col">Usual</th></tr></thead><tbody>`
-      + grp('Money in') + row('', 'Net pay', A.in.pay, U ? U.pay : null) + row('', 'Bonus', A.in.bonus, U ? 0 : null) + row('', 'Other', A.in.other - (st.income.direct || 0), U ? U.other : null) + (st.income.direct ? row('', 'Paid straight to savings', st.income.direct, U ? 0 : null) : '') + row('tot', 'Money in', A.in.total, uMoney)
+      + grp('Money in') + row('', 'Net pay', A.in.pay, U ? U.pay : null) + row('', 'Bonus', A.in.bonus, U ? 0 : null) + row('', C.otherIncomeCats().length > 1 ? 'Other income' : 'Other', A.in.other - (st.income.direct || 0), U ? U.other : null) + (C.otherIncomeCats().length > 1 ? C.otherIncomeCats().filter((c) => Math.abs((st.byCat || {})[c] || 0) >= 0.5).map((c) => row('sub', `<span class="muted">&nbsp;&nbsp;${esc(c)}</span>`, st.byCat[c], null)).join('') : '') + (st.income.direct ? row('', 'Paid straight to savings', st.income.direct, U ? 0 : null) : '') + row('tot', 'Money in', A.in.total, uMoney)
       + grp('Costs') + bucketRows + row('tot', 'Costs', A.cost.total, uCosts)
       + row('tot', 'Left over', A.left, uLeft)
       + grp('To assets') + assetRows + row('tot', 'To assets', A.assets.total, null) + '</tbody></table></div>';
@@ -242,8 +242,8 @@
     if (ui.onlyTodo) list = list.filter((t) => t.cat === 'To classify');
     if (!ui.showTransfers && ui.cat !== 'Between my accounts' && ui.bucket !== 'internal') list = list.filter((t) => M.bucketOf(cfg, t.cat) !== 'internal');
     // filters: where the money went through, and which way
-    const srcOf = (t) => t.live ? 'ap' : String(t.acct || '').startsWith('SG') ? 'SG' : String(t.acct || '');
-    const SRC_L = { ap: 'Apple Pay', SG: 'Société Générale', REV: 'Revolut', TR: 'Trade Republic' };
+    const srcOf = (t) => t.hand ? String(t.acct) : t.live ? 'ap' : String(t.acct || '').startsWith('SG') ? 'SG' : String(t.acct || '');
+    const SRC_L = new Proxy({ ap: 'Apple Pay', SG: 'Société Générale', REV: 'Revolut', TR: 'Trade Republic' }, { get: (o, k) => o[k] || ((S.cfg.accounts.find((a) => a.key === k && a.hand) || {}).name || undefined) });
     const srcs = [...new Set(list.map(srcOf).filter(Boolean))].sort((a, b) => (a === 'ap') - (b === 'ap') || a.localeCompare(b));
     if (ui.src && !srcs.includes(ui.src)) srcs.push(ui.src);
     if (ui.src) list = list.filter((t) => srcOf(t) === ui.src);
@@ -282,9 +282,9 @@
     const man = S.overrides.map[t.id]; const off = !!(S.overrides.oneoff || {})[t.id];
     const title = C.titleCase(C.merchant(t)); const sub1 = String(t.desc || '').toLowerCase() === title.toLowerCase() ? '' : esc(t.desc); const acc = t.acct && !String(t.acct).startsWith('SG') ? esc(t.acct) : ''; const sub2 = sub1 && acc ? `${sub1} · ${acc}` : sub1 || acc; // second line only when it adds something
     return `<li class="txr ${t.cat === 'To classify' ? 'todo' : ''}"><div class="tx-d">${fmtDate(t.date)}</div>
-      <div class="tx-m"><div class="tx-n">${esc(title)}${off ? ' <span class="tag tag-a">one-off</span>' : ''}${t.live ? ' <span class="tag tag-m">Apple Pay</span>' : ''}</div>${sub2 ? `<div class="tx-s">${sub2}</div>` : ''}</div>
+      <div class="tx-m"><div class="tx-n">${esc(title)}${off ? ' <span class="tag tag-a">one-off</span>' : ''}${t.live ? ` <span class="tag tag-m">${t.hand ? 'By hand' : 'Apple Pay'}</span>` : ''}</div>${sub2 ? `<div class="tx-s">${sub2}</div>` : ''}</div>
       <select class="sel-cat ${man ? 'man' : ''}" data-tx="${t.id}" aria-label="Category">${catOptions(t.cat)}</select>
-      <div class="tx-a num ${t.amt > 0 ? 'pos' : ''}">${eurL(t.amt, 2)}${t.live ? (ui.armed === t.id ? `<button class="btn-x armed" data-act="live-del" data-v="${t.id}" aria-label="Tap again to delete this Apple Pay entry">Delete</button>` : `<button class="btn-x" data-act="live-del" data-v="${t.id}" aria-label="Delete this Apple Pay entry" title="Delete this Apple Pay entry">${icon('x', 'sm')}</button>`) : ''}${M.flaggable(S.cfg, t) ? `<button class="btn-x flag ${off ? 'on-flag' : ''}" data-act="oneoff" data-v="${t.id}" aria-pressed="${off}" aria-label="${off ? 'One-off: tap to count it normally' : 'Mark as one-off'}" title="${off ? 'One-off: left out of your usual month' : 'Mark as one-off'}">${icon('flag', 'sm')}</button>` : '<span class="flag-sp"></span>'}</div></li>`;
+      <div class="tx-a num ${t.amt > 0 ? 'pos' : ''}">${eurL(t.amt, 2)}${t.live ? (ui.armed === t.id ? `<button class="btn-x armed" data-act="live-del" data-v="${t.id}" aria-label="Tap again to delete this entry">Delete</button>` : `<button class="btn-x" data-act="live-del" data-v="${t.id}" aria-label="Delete this Apple Pay entry" title="Delete this Apple Pay entry">${icon('x', 'sm')}</button>`) : ''}${M.flaggable(S.cfg, t) ? `<button class="btn-x flag ${off ? 'on-flag' : ''}" data-act="oneoff" data-v="${t.id}" aria-pressed="${off}" aria-label="${off ? 'One-off: tap to count it normally' : 'Mark as one-off'}" title="${off ? 'One-off: left out of your usual month' : 'Mark as one-off'}">${icon('flag', 'sm')}</button>` : '<span class="flag-sp"></span>'}</div></li>`;
   }
   function ruleOfferHtml() { const o = ui.ruleOffer; return `<div class="offer">${icon('tag', 'sm')}<span>Also file the other ${o.n} line${o.n > 1 ? 's' : ''} containing “${esc(o.kw)}” under ${esc(o.cat)}, now and in future statements?</span><button class="btn-sm" data-act="rule-yes">Make it a rule</button><button class="btn-ghost" data-act="rule-no">No</button></div>`; }
 
