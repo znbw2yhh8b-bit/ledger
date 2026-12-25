@@ -114,7 +114,7 @@
     const catRows = (b) => {
       const names = new Set(); Object.keys(A.cats).concat(U ? U.cats.map((c) => c.cat) : []).forEach((c) => { if ((C.bucket6Of(c) || 'lifestyle') === b) names.add(c); });
       const rows = [...names].map((c) => ({ c, a: A.cats[c] || 0, u: uC(c) })).filter((x) => Math.abs(x.a) >= 0.5 || Math.abs(x.u || 0) >= 0.5).sort((x, y) => Math.max(y.a, y.u || 0) - Math.max(x.a, x.u || 0));
-      const out = rows.map((x) => row('ot-sub', `<button type="button" class="lnk" data-act="cf-cell" data-m="${key}" data-c="${esc(x.c)}">${esc(x.c)}</button>`, x.a, x.u));
+      const out = rows.map((x) => tmPnlSubRow(x.c, [{ value: x.a }, { value: x.u, cls: 'tm-u' }], key));
       const rest = (tot, get) => (tot == null ? null : tot - C.sum(rows, get)); const oa = rest(A.cost[b], (x) => x.a), ou = U ? rest(uB(b), (x) => x.u || 0) : null;
       if (Math.abs(oa || 0) >= 0.5 || Math.abs(ou || 0) >= 0.5) out.push(row('ot-sub', 'Other', oa, ou));
       return out.join('');
@@ -278,16 +278,17 @@
     </section>`;
   }
   // categories grouped by the bucket they count in
-  function catOptions(sel) {
+  function catOptions(sel, t) {
     const by = {}; C.CATS.forEach(([c]) => { const b = M.bucketOf(S.cfg, c); (by[b] = by[b] || []).push(c); });
-    return M.BUCKETS.filter(([b]) => by[b]).map(([b, l]) => `<optgroup label="${esc(l)}">${by[b].map((c) => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>`).join('');
+    const mv = typeof moveOptions === 'function' ? moveOptions(t) : '';
+    return mv + M.BUCKETS.filter(([b]) => by[b]).map(([b, l]) => `<optgroup label="${esc(l)}">${by[b].map((c) => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>`).join('');
   }
   function txRow(t) {
     const man = S.overrides.map[t.id]; const off = !!(S.overrides.oneoff || {})[t.id];
     const title = C.titleCase(C.merchant(t)); const sub1 = String(t.desc || '').toLowerCase() === title.toLowerCase() ? '' : esc(t.desc); const acc = t.acct && !String(t.acct).startsWith('SG') ? esc(t.acct) : ''; const sub2 = sub1 && acc ? `${sub1} · ${acc}` : sub1 || acc; // second line only when it adds something
     return `<li class="txr ${t.cat === 'To classify' ? 'todo' : ''}"><div class="tx-d">${fmtDate(t.date)}</div>
       <div class="tx-m"><div class="tx-n">${esc(title)}${off ? ' <span class="tag tag-a">one-off</span>' : ''}${t.live ? ` <span class="tag tag-m">${t.hand ? 'By hand' : t.src === 'applepay' ? 'Apple Pay' : 'Added'}</span>` : ''}</div>${sub2 ? `<div class="tx-s">${sub2}</div>` : ''}</div>
-      <select class="sel-cat ${man ? 'man' : ''}" data-tx="${t.id}" aria-label="Category">${catOptions(t.cat)}</select>
+      <select class="sel-cat ${man ? 'man' : ''}" data-tx="${t.id}" aria-label="Category">${catOptions(t.paired ? '' : t.cat, t)}</select>
       <div class="tx-a num ${t.amt > 0 ? 'pos' : ''}">${eurL(t.amt, 2)}</div>
       <div class="tx-x">${t.live ? `<button class="btn-x edit" data-act="entry-edit" data-v="${t.id}" aria-label="Edit this entry" title="Edit">${icon('edit', 'sm')}</button>` : ''}${t.live ? (ui.armed === t.id ? `<button class="btn-x armed" data-act="live-del" data-v="${t.id}" aria-label="Tap again to delete this entry">Delete</button>` : `<button class="btn-x" data-act="live-del" data-v="${t.id}" aria-label="Delete this Apple Pay entry" title="Delete this Apple Pay entry">${icon('x', 'sm')}</button>`) : ''}${M.flaggable(S.cfg, t) ? `<button class="btn-x flag ${off ? 'on-flag' : ''}" data-act="oneoff" data-v="${t.id}" aria-pressed="${off}" aria-label="${off ? 'One-off: tap to count it normally' : 'Mark as one-off'}" title="${off ? 'One-off: left out of your usual month' : 'Mark as one-off'}">${icon('flag', 'sm')}</button>` : '<span class="flag-sp"></span>'}</div></li>`;
   }

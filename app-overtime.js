@@ -3,8 +3,11 @@
   // Every figure comes from the engine (model.js) or the statements; this page computes nothing of its own beyond sums and averages.
   const OT_ROWS = [['h', 'Money in'], ['in.spendable', 'Net pay'], ['in.bonus', 'Bonus'], ['in.direct', 'Other'], ['in.total', 'Money in', 'tot'],
     ['h', 'Costs']].concat(TM_B.map(([id, n]) => ['cost.' + id, n, 'ot-bk']), [['cost.total', 'Costs', 'tot'], ['left', 'Left over', 'tot']]);
-  const otAvg = (cs) => { if (!cs.length) return null; const o = tmZero(); OT_ROWS.forEach(([id]) => { if (id === 'h') return; const [g, f] = id === 'left' ? ['left'] : id.split('.'); const v = C.sum(cs, (c) => tmGet(c, id) || 0) / cs.length; if (f) o[g][f] = v; else o.left = v; }); o.nw = null; return o; };
-  const otSum = (cs) => { const a = otAvg(cs); if (!a) return null; OT_ROWS.forEach(([id]) => { if (id === 'h') return; if (id === 'left') a.left *= cs.length; else { const [g, f] = id.split('.'); a[g][f] *= cs.length; } }); return a; };
+  const otAvg = (cs) => { if (!cs.length) return null; const o = tmZero(); OT_ROWS.forEach(([id]) => { if (id === 'h') return; const [g, f] = id === 'left' ? ['left'] : id.split('.'); const v = C.sum(cs, (c) => tmGet(c, id) || 0) / cs.length; if (f) o[g][f] = v; else o.left = v; });
+    ['pay', 'other'].forEach((f) => { o.in[f] = C.sum(cs, (c) => (c.in && c.in[f]) || 0) / cs.length; });
+    o.cats = {}; [...new Set(cs.flatMap((c) => Object.keys(c.cats || {})))].forEach((cat) => { o.cats[cat] = C.sum(cs, (c) => (c.cats || {})[cat] || 0) / cs.length; });
+    o.inCats = {}; [...new Set(cs.flatMap((c) => Object.keys(c.inCats || {})))].forEach((cat) => { o.inCats[cat] = C.sum(cs, (c) => (c.inCats || {})[cat] || 0) / cs.length; }); o.nw = null; return o; };
+  const otSum = (cs) => { const a = otAvg(cs); if (!a) return null; OT_ROWS.forEach(([id]) => { if (id === 'h') return; if (id === 'left') a.left *= cs.length; else { const [g, f] = id.split('.'); a[g][f] *= cs.length; } }); ['pay', 'other'].forEach((f) => { a.in[f] *= cs.length; }); Object.keys(a.cats || {}).forEach((cat) => { a.cats[cat] *= cs.length; }); Object.keys(a.inCats || {}).forEach((cat) => { a.inCats[cat] *= cs.length; }); return a; };
   const otCode = (k, s) => `${ML(k).slice(0, 3)}${k.slice(2, 4)}${s}`;
   // a generic table: cols = [{ c, h, sub, cls, fixed: 'r', act }]
   function otTable(cols, extraRows) {
@@ -13,10 +16,31 @@
     const st = (i) => (rOff[i] != null ? ` style="right:${rOff[i]}px"` : '');
     const cl = (q, i) => `num ${q.cls || ''}${q.fixed ? ' ot-fx' : ''}`;
     const head = `<tr><th scope="col" class="tm-l">EUR</th>${cols.map((q, i) => `<th scope="col" class="${cl(q, i)}"${st(i)}>${q.act ? `<button type="button" class="tm-hb" data-act="tm-month" data-m="${q.act}">${esc(q.h)}</button>` : esc(q.h)}${q.sub ? `<small>${esc(q.sub)}</small>` : ''}</th>`).join('')}</tr>`;
-    const body = rows.concat(extraRows || []).map(([id, label, kls, get]) => {
+    const renderRow = ([id, label, kls, get, drillMonth]) => {
       if (id === 'h') return `<tr class="tm-g"><th scope="rowgroup" class="tm-l">${label}</th><td colspan="${cols.length}"></td></tr>`;
-      return `<tr class="${kls || ''}"><th scope="row" class="tm-l">${esc(label)}</th>${cols.map((q, i) => { const v = get ? get(q, i) : tmGet(q.c, id); return `<td class="${cl(q, i)}"${st(i)}>${tmNum(v, kls === 'tot')}</td>`; }).join('')}</tr>`;
-    }).join('');
+      if (id === '__cat') return tmPnlSubRow(label, cols.map((q, i) => ({ value: get(q, i), cls: `${q.cls || ''}${q.fixed ? ' ot-fx' : ''}`, style: rOff[i] != null ? `right:${rOff[i]}px` : '' })), drillMonth);
+      return `<tr class="${kls || ''}"><th scope="row" class="tm-l">${label}</th>${cols.map((q, i) => { const v = get ? get(q, i) : tmGet(q.c, id); return `<td class="${cl(q, i)}"${st(i)}>${tmNum(v, kls === 'tot')}</td>`; }).join('')}</tr>`;
+    };
+    const isActuals = cols.some((q) => q.c && q.c.cats);
+    let bodyRows = rows.concat(extraRows || []);
+    if (isActuals) {
+      const open = ui.otBkOpen || (ui.otBkOpen = {});
+      const buckets = TM_B.map(([b, label]) => {
+        const base = bodyRows.find((r) => r[0] === 'cost.' + b); if (!base) return [];
+        const cats = [...new Set(cols.flatMap((q) => Object.keys((q.c && q.c.cats) || {})))].filter((cat) => C.bucket6Of(cat) === b)
+          .map((cat) => ({ cat, vals: cols.map((q) => (q.c && q.c.cats || {})[cat] || 0) }))
+          .filter((x) => x.vals.some((v) => Math.abs(v) >= 0.5))
+          .sort((a, b2) => Math.max(...b2.vals) - Math.max(...a.vals));
+        const toggle = `<button type="button" class="bk-t" data-ot="bk-open" data-v="${b}" aria-expanded="${!!open[b]}">${icon(open[b] ? 'chevD' : 'chevR', 'sm')}${esc(label)}</button>`;
+        const main = ['cost.' + b, toggle, 'ot-bk'];
+        const drillMonth = (cols.find((q) => q.k === tmThis()) || cols.find((q) => q.k) || {}).k || '';
+        const sub = open[b] ? cats.map((x) => ['__cat', x.cat, 'ot-sub', (q) => (q.c && q.c.cats || {})[x.cat] || 0, drillMonth]) : [];
+        return [main, ...sub];
+      });
+      const bucketRows = Object.fromEntries(TM_B.map(([b], i) => ['cost.' + b, buckets[i]]));
+      bodyRows = bodyRows.flatMap((r) => bucketRows[r[0]] || [r]);
+    }
+    const body = bodyRows.map(renderRow).join('');
     return `<div class="tm-w ot-w"><table class="tm-t ot-t"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
   }
   // ---- Actuals ----
@@ -66,11 +90,31 @@
       : `<tr class="${k}"><th scope="row" class="tm-l">${esc(l)}</th>${cols.map((q) => `<td class="num ${q.cls}">${tmNum(q.a ? (act ? act(q.a) : null) : q.e && act && get ? get(q) + (act(q.e) || 0) : get(q), k === 'tot')}</td>`).join('')}</tr>`)).join('');
     return `<div class="tm-w ot-w"><table class="tm-t ot-t"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
   }
+  // Actuals chart line selector: a flat native select, grouped only by Money in and Costs.
+  const otLineLabel = (id) => {
+    if (id === 'cost.total') return 'Costs'; if (id === 'in.total') return 'Money in';
+    if (id === 'in.pay') return 'Net pay'; if (id === 'in.bonus') return 'Bonus'; if (id === 'in.other') return 'Other';
+    if (id.startsWith('cat:')) return id.slice(4); if (id.startsWith('incat:')) return id.slice(6);
+    const [g, k] = id.split('.'); if (g === 'cost') return (TM_B.find(([b]) => b === k) || [k, k])[1]; return id;
+  };
+  const otLineValue = (c, id) => {
+    if (!c) return null; if (id.startsWith('cat:')) return (c.cats || {})[id.slice(4)] || 0;
+    if (id.startsWith('incat:')) return (c.inCats || {})[id.slice(6)] || 0; return tmGet(c, id);
+  };
+  function otLineSelect(cols) {
+    const selected = ui.otLine || 'cost.total';
+    const incomeCats = [...new Set(cols.flatMap((q) => Object.keys((q.c && q.c.inCats) || {})))].filter((c) => !['Salary', 'Bonus'].includes(c)).sort((a, b) => a.localeCompare(b));
+    const costCats = [...new Set(cols.flatMap((q) => Object.keys((q.c && q.c.cats) || {})))].sort((a, b) => a.localeCompare(b));
+    const opt = (id, label, indent) => `<option value="${esc(id)}"${selected === id ? ' selected' : ''}>${indent ? '↳ ' : ''}${esc(label)}</option>`;
+    const inc = `<optgroup label="Money in">${opt('in.total', 'Money in')}${opt('in.pay', 'Net pay')}${opt('in.bonus', 'Bonus')}${opt('in.other', 'Other')}${incomeCats.map((c) => opt('incat:' + c, c, true)).join('')}</optgroup>`;
+    const costs = `<optgroup label="Costs">${opt('cost.total', 'Costs total')}${TM_B.map(([b, label]) => opt('cost.' + b, label) + costCats.filter((c) => C.bucket6Of(c) === b).map((c) => opt('cat:' + c, c, true)).join('')).join('')}</optgroup>`;
+    return `<label class="ot-line-filter"><span class="muted sm">Chart line</span><select class="sel" data-ot="line" aria-label="Actuals chart line">${inc}${costs}</select></label>`;
+  }
   // ---- charts: plain SVG, direct labels ----
   // one style for all three charts: blue bars, current cycle hatched, axis from zero, direct labels
   function otBars(el, cols, metric) {
-    const pct = metric === 'left'; const W = Math.max(300, el.clientWidth || 640), H = 250, m = { l: 56, r: pct ? 48 : 16, t: 20, b: 26 }; const pw = W - m.l - m.r, ph = H - m.t - m.b;
-    const v = (q) => (metric === 'left' ? q.c.left : q.c.cost.total); const vals = cols.map(v).filter((x) => x != null);
+    const pct = metric === 'left'; const lineId = pct ? 'left' : (metric || 'cost.total'); const W = Math.max(300, el.clientWidth || 640), H = 250, m = { l: 56, r: pct ? 48 : 16, t: 20, b: 26 }; const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const v = (q) => otLineValue(q.c, lineId); const vals = cols.map(v).filter((x) => x != null);
     if (vals.length < 3) { el.innerHTML = '<p class="muted sm">Needs three cycles with data.</p>'; return; }
     const tk = niceTicks(Math.min(0, ...vals), Math.max(1, ...vals), 4); const top = tk[tk.length - 1], bot = tk[0];
     const y = (x) => m.t + ph - ((x - bot) / (top - bot || 1)) * ph; const bw = pw / cols.length; const step = Math.ceil(cols.length / 12); let g = '';
@@ -88,7 +132,7 @@
       g += `<path d="${pts.map(([a, b], i) => `${i ? 'L' : 'M'}${a.toFixed(1)},${b.toFixed(1)}`).join('')}" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`;
       pts.forEach(([a, b, p]) => { g += `<circle cx="${a.toFixed(1)}" cy="${b.toFixed(1)}" r="3" fill="var(--card,#fff)" stroke="var(--ink)" stroke-width="1.5"/><text class="axis" x="${a.toFixed(1)}" y="${(b - 8).toFixed(1)}" text-anchor="middle" fill="var(--ink)">${Math.round(p * 100)}%</text>`; });
     }
-    el.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(metric)} by cycle">${g}</svg>${pct ? '<p class="muted sm ot-key">Bars: left over, EUR. Line: % of money in.</p>' : ''}`;
+    el.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(pct ? 'Left over' : otLineLabel(lineId))} by cycle">${g}</svg>${pct ? '<p class="muted sm ot-key">Bars: left over, EUR. Line: % of money in.</p>' : ''}`;
   }
   // forecast chart: wealth stacked by the four groups, today then year-ends, with the low-to-high range; or left over by year
   function otWealth(el, f) {
@@ -115,8 +159,8 @@
   function vTime() {
     if (!D.keys.length) return emptyState(); const tab = ui.otTab === 'fc' ? 'fc' : 'act'; const portrait = window.innerWidth < window.innerHeight;
     const tabs = otSeg('tab', tab, [['act', 'Actuals'], ['fc', 'Forecast']]);
-    if (tab === 'act') { const cols = otActualCols(portrait); const met = ui.otAm === 'left' ? 'left' : 'cost';
-      return `<div class="row ot-top">${tabs}</div><section class="card"><div class="card-h"><h2>${met === 'left' ? 'Left over' : 'Costs'}</h2>${otSeg('am', met, [['cost', 'Costs'], ['left', 'Left over']])}</div><div class="chart-w" id="ot-chart"></div></section>
+    if (tab === 'act') { const cols = otActualCols(portrait); const met = ui.otAm === 'left' ? 'left' : 'cost'; const line = ui.otLine || 'cost.total';
+      return `<div class="row ot-top">${tabs}</div><section class="card"><div class="card-h"><h2>${met === 'left' ? 'Left over' : esc(otLineLabel(line))}</h2>${otSeg('am', met, [['cost', 'Line'], ['left', 'Left over']])}</div>${met === 'left' ? '' : otLineSelect(cols.filter((q) => !q.sum))}<div class="chart-w" id="ot-chart"></div></section>
         <section class="card" id="sec-table"><div class="card-h"><h2>Actuals</h2><span class="muted sm">Swipe left for L6M avg, YTD1 (calendar), YTD2 (fiscal year), both with the current cycle to date, LTM</span></div>${otTable(cols)}</section>`; }
     const f = fcRun();
     return `<div class="row ot-top">${tabs}</div>
@@ -125,12 +169,13 @@
   }
   after.time = () => {
     const el = document.getElementById('ot-chart'); const tab = ui.otTab === 'fc' ? 'fc' : 'act';
-    if (el && tab === 'act') otBars(el, otActualCols(true).filter((q) => !q.sum), ui.otAm === 'left' ? 'left' : 'cost');
+    if (el && tab === 'act') otBars(el, otActualCols(true).filter((q) => !q.sum), ui.otAm === 'left' ? 'left' : (ui.otLine || 'cost.total'));
     if (el && tab === 'fc') otWealth(el, fcRun());
     const w = document.querySelector('#sec-table .ot-w'); const nc = w && w.querySelector('thead th.tm-now'); if (w && nc && tab === 'act') { const ths = [...w.querySelectorAll('thead th')]; const lab = ths[0].offsetWidth; const act = ths.slice(1, ths.indexOf(nc) + 1); const need = (w.clientWidth - lab) / act.length; if (act[0].offsetWidth < need) act.forEach((t) => { t.style.minWidth = need + 'px'; }); } if (w && nc && tab === 'act') w.scrollLeft = Math.max(0, nc.offsetLeft + nc.offsetWidth - w.clientWidth);
   };
+  document.addEventListener('change', (ev) => { const s = ev.target.closest('select[data-ot="line"]'); if (!s) return; ui.otLine = s.value; ui.otAm = 'cost'; render(); });
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-ot]'); if (!b) return; const a = b.dataset.ot, v = b.dataset.v;
-    if (a === 'tab') ui.otTab = v; else if (a === 'am') ui.otAm = v; else if (a === 'fm') ui.otFm = v;
+    if (a === 'tab') ui.otTab = v; else if (a === 'am') ui.otAm = v; else if (a === 'fm') ui.otFm = v; else if (a === 'bk-open') { ui.otBkOpen = ui.otBkOpen || {}; ui.otBkOpen[v] = !ui.otBkOpen[v]; }
     render();
   });

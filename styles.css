@@ -1214,3 +1214,7 @@ summary.sv-due::-webkit-details-marker { display: none; }
 .er .seg-ctl { margin: 6px 0; }
 .e-sum { margin: 0; min-height: 1.4em; }
 .eform .q-go { width: 100%; justify-content: center; }
+
+/* Over time → Actuals chart-line filter */
+.ot-line-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; min-width: 0; }
+.ot-line-filter .sel { flex: 1 1 auto; width: 100%; max-width: 100%; }
