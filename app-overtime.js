@@ -84,9 +84,9 @@
     const row = (label, metric, format) => ['__metric', label, '', (q) => otMetricValue(q, metric), null, format];
     const money = (v) => tmNum(v); const count = (v) => v == null ? '<span class="muted">–</span>' : String(Math.round(v * 10) / 10); const rate = (v) => v == null ? '<span class="muted">–</span>' : pctS(v);
     return [
-      ['h', 'Metrics'], ['h', 'Key figures'], row('Saving rate', 'rate', rate),
-      ['h', 'Day to day'], row('Per day at home', 'perHome', money), row('Days away', 'awayDays', count), row('Spent while away', 'awaySum', money),
-      ['h', 'Food'], row('Grocery trips', 'groceryTrips', count), row('Average grocery ticket', 'groceryAvg', money), row('Eating-out times', 'eatingTimes', count), row('Average eating-out ticket', 'eatingAvg', money)
+      ['h', 'Metrics'], row('Saving rate', 'rate', rate),
+      row('Per day at home', 'perHome', money), row('Days away', 'awayDays', count), row('Spent while away', 'awaySum', money),
+      row('Grocery trips', 'groceryTrips', count), row('Average grocery ticket', 'groceryAvg', money), row('Eating-out times', 'eatingTimes', count), row('Average eating-out ticket', 'eatingAvg', money)
     ];
   }
 
