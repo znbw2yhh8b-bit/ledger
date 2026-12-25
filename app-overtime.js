@@ -16,9 +16,10 @@
     const st = (i) => (rOff[i] != null ? ` style="right:${rOff[i]}px"` : '');
     const cl = (q, i) => `num ${q.cls || ''}${q.fixed ? ' ot-fx' : ''}`;
     const head = `<tr><th scope="col" class="tm-l">EUR</th>${cols.map((q, i) => `<th scope="col" class="${cl(q, i)}"${st(i)}>${q.act ? `<button type="button" class="tm-hb" data-act="tm-month" data-m="${q.act}">${esc(q.h)}</button>` : esc(q.h)}${q.sub ? `<small>${esc(q.sub)}</small>` : ''}</th>`).join('')}</tr>`;
-    const renderRow = ([id, label, kls, get, drillMonth]) => {
+    const renderRow = ([id, label, kls, get, drillMonth, format]) => {
       if (id === 'h') return `<tr class="tm-g"><th scope="rowgroup" class="tm-l">${label}</th><td colspan="${cols.length}"></td></tr>`;
       if (id === '__cat') return tmPnlSubRow(label, cols.map((q, i) => ({ value: get(q, i), cls: `${q.cls || ''}${q.fixed ? ' ot-fx' : ''}`, style: rOff[i] != null ? `right:${rOff[i]}px` : '' })), drillMonth);
+      if (id === '__metric') return `<tr class="${kls || ''}"><th scope="row" class="tm-l">${label}</th>${cols.map((q, i) => { const v = get(q, i); return `<td class="${cl(q, i)}"${st(i)}>${format ? format(v) : tmNum(v)}</td>`; }).join('')}</tr>`;
       return `<tr class="${kls || ''}"><th scope="row" class="tm-l">${label}</th>${cols.map((q, i) => { const v = get ? get(q, i) : tmGet(q.c, id); return `<td class="${cl(q, i)}"${st(i)}>${tmNum(v, kls === 'tot')}</td>`; }).join('')}</tr>`;
     };
     const isActuals = cols.some((q) => q.c && q.c.cats);
@@ -39,10 +40,56 @@
       });
       const bucketRows = Object.fromEntries(TM_B.map(([b], i) => ['cost.' + b, buckets[i]]));
       bodyRows = bodyRows.flatMap((r) => bucketRows[r[0]] || [r]);
+      bodyRows = bodyRows.concat(otMetricRows(cols));
     }
     const body = bodyRows.map(renderRow).join('');
     return `<div class="tm-w ot-w"><table class="tm-t ot-t"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
   }
+  // Month-view KPIs, reused in Over time → Actuals with the same underlying month calculations.
+  function otMonthMetrics(key) {
+    D.otMC = D.otMC || {}; const cacheKey = key + '|' + D.txs.length; if (D.otMC[cacheKey]) return D.otMC[cacheKey];
+    const di = dayInfo(key); const ms = mealStats(key); const watched = watchedMonth(key, D.txs.filter((t) => t.month === key), {});
+    const part = (id) => watched.find((x) => x.id === id) || { value: 0, sub: [] };
+    const sub = (x, label) => { const v = (x.sub || []).find((z) => z.label === label); return v ? v.value : null; };
+    const st = stmtOf(key); const a = M.colFromStatement(st, key, D.complete.includes(key) ? 'A' : 'C', D.txs);
+    const oneoff = S.overrides.oneoff || {};
+    const excluded = C.r2(C.sum(D.txs.filter((t) => t.month === key && oneoff[t.id] && M.bucketOf(S.cfg, t.cat) === 'income' && t.cat !== 'Salary' && t.cat !== 'Bonus'), (t) => t.amt) + C.sum(paidInOf(key).filter((e) => e.oneoff && !e.noIncome), (e) => e.amt));
+    return (D.otMC[cacheKey] = {
+      rate: a.in.total - excluded > 0 ? (a.left - excluded) / (a.in.total - excluded) : 0, excluded,
+      perHome: di.perHome, homeSum: di.homeSum, homeDays: di.homeDays,
+      awayDays: di.awayDays, awaySum: di.awaySum,
+      groceryTrips: ms.now[0], groceryAvg: ms.now[1], groceryTotal: part('groceries').value || 0,
+      eatingTimes: ms.now[2], eatingAvg: ms.now[3], eatingTotal: part('eating').value || 0
+    });
+  }
+  function otMetricValue(q, metric) {
+    const keys = q.ks || (q.k ? [q.k] : []); if (!keys.length) return null;
+    const rows = keys.map(otMonthMetrics); const avg = q.metricMode === 'avg';
+    const mean = (field) => { const vals = rows.map((x) => x[field]).filter((v) => v != null && Number.isFinite(v)); return vals.length ? C.sum(vals, (v) => v) / vals.length : null; };
+    const sum = (field) => { const vals = rows.map((x) => x[field]).filter((v) => v != null && Number.isFinite(v)); return vals.length ? C.sum(vals, (v) => v) : null; };
+    if (metric === 'rate') {
+      if (avg) return mean('rate');
+      // Rebuild the same one-off-excluded saving-rate numerator and denominator over the full period.
+      const excluded = C.sum(keys, (k) => { const oneoff = S.overrides.oneoff || {}; return C.r2(C.sum(D.txs.filter((t) => t.month === k && oneoff[t.id] && M.bucketOf(S.cfg, t.cat) === 'income' && t.cat !== 'Salary' && t.cat !== 'Bonus'), (t) => t.amt) + C.sum(paidInOf(k).filter((e) => e.oneoff && !e.noIncome), (e) => e.amt)); });
+      const totalIn = C.sum(keys, (k) => tmFromStmt(k).in.total); const totalLeft = C.sum(keys, (k) => tmFromStmt(k).left);
+      return totalIn - excluded > 0 ? (totalLeft - excluded) / (totalIn - excluded) : 0;
+    }
+    if (metric === 'perHome') return avg ? mean('perHome') : (sum('homeDays') > 0 ? sum('homeSum') / sum('homeDays') : null);
+    if (metric === 'awayDays' || metric === 'awaySum' || metric === 'groceryTrips' || metric === 'eatingTimes') return avg ? mean(metric) : sum(metric);
+    if (metric === 'groceryAvg') return avg ? mean('groceryAvg') : (sum('groceryTrips') > 0 ? sum('groceryTotal') / sum('groceryTrips') : null);
+    if (metric === 'eatingAvg') return avg ? mean('eatingAvg') : (sum('eatingTimes') > 0 ? sum('eatingTotal') / sum('eatingTimes') : null);
+    return null;
+  }
+  function otMetricRows(cols) {
+    const row = (label, metric, format) => ['__metric', label, '', (q) => otMetricValue(q, metric), null, format];
+    const money = (v) => tmNum(v); const count = (v) => v == null ? '<span class="muted">–</span>' : String(Math.round(v * 10) / 10); const rate = (v) => v == null ? '<span class="muted">–</span>' : pctS(v);
+    return [
+      ['h', 'Metrics'], ['h', 'Key figures'], row('Saving rate', 'rate', rate),
+      ['h', 'Day to day'], row('Per day at home', 'perHome', money), row('Days away', 'awayDays', count), row('Spent while away', 'awaySum', money),
+      ['h', 'Food'], row('Grocery trips', 'groceryTrips', count), row('Average grocery ticket', 'groceryAvg', money), row('Eating-out times', 'eatingTimes', count), row('Average eating-out ticket', 'eatingAvg', money)
+    ];
+  }
+
   // ---- Actuals ----
   // the closed cycles of the current fiscal year (Nov–Oct): YTD2
   // year to date, the current cycle included: YTD1 calendar year (Jan–), YTD2 fiscal year (Nov–Oct)
@@ -52,7 +99,7 @@
     const th = tmThis(); const closed = D.complete.filter((k) => k >= MONTH_START && k < th); const cs = closed.map((k) => ({ c: tmFromStmt(k), h: otCode(k, 'A'), act: k, k }));
     cs.push({ c: tmFromStmt(th), h: otCode(th, 'C'), cls: 'tm-now', act: th, k: th });
     const l6 = closed.slice(-6).map(tmFromStmt); const y = th.slice(0, 4); const ytd = otYtd1(closed, th).map(tmFromStmt); const ytd2 = otYtd2(closed, th).map(tmFromStmt); const ltm = closed.slice(-12).map(tmFromStmt);
-    const fx = [{ c: otAvg(l6), h: 'L6M avg', sum: 1, cls: 'tm-u ot-sum' }, { c: otSum(ytd), h: 'YTD1', sub: 'Jan' + th.slice(2, 4) + '–', sum: 1, cls: 'tm-u' }, { c: otSum(ytd2), h: 'YTD2', sub: 'FY' + String(M.fyOf(th)).slice(2), sum: 1, cls: 'tm-u' }, { c: otSum(ltm), h: 'LTM', sum: 1, cls: 'tm-u' }];
+    const fx = [{ c: otAvg(l6), h: 'L6M avg', sum: 1, ks: closed.slice(-6), metricMode: 'avg', cls: 'tm-u ot-sum' }, { c: otSum(ytd), h: 'YTD1', sub: 'Jan' + th.slice(2, 4) + '–', sum: 1, ks: otYtd1(closed, th), cls: 'tm-u' }, { c: otSum(ytd2), h: 'YTD2', sub: 'FY' + String(M.fyOf(th)).slice(2), sum: 1, ks: otYtd2(closed, th), cls: 'tm-u' }, { c: otSum(ltm), h: 'LTM', sum: 1, ks: closed.slice(-12), cls: 'tm-u' }];
     return cs.concat(fx.filter((q) => q.c));
   }
   // ---- Forecast: YTD1 and YTD2 (actuals, the same cycles and figures as the Actuals tab), then 5 fiscal year-ends ----
