@@ -90,10 +90,10 @@
       : `<tr class="${k}"><th scope="row" class="tm-l">${esc(l)}</th>${cols.map((q) => `<td class="num ${q.cls}">${tmNum(q.a ? (act ? act(q.a) : null) : q.e && act && get ? get(q) + (act(q.e) || 0) : get(q), k === 'tot')}</td>`).join('')}</tr>`)).join('');
     return `<div class="tm-w ot-w"><table class="tm-t ot-t"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
   }
-  // Actuals chart line selector: a flat native select, grouped only by Money in and Costs.
+  // Actuals chart line picker: a tap-controlled list grouped by Money in and Costs.
   const otLineLabel = (id) => {
     if (id === 'cost.total') return 'Costs'; if (id === 'in.total') return 'Money in';
-    if (id === 'in.pay') return 'Net pay'; if (id === 'in.bonus') return 'Bonus'; if (id === 'in.other') return 'Other';
+    if (id === 'in.spendable') return 'Net pay'; if (id === 'in.bonus') return 'Bonus'; if (id === 'in.direct') return 'Other';
     if (id.startsWith('cat:')) return id.slice(4); if (id.startsWith('incat:')) return id.slice(6);
     const [g, k] = id.split('.'); if (g === 'cost') return (TM_B.find(([b]) => b === k) || [k, k])[1]; return id;
   };
@@ -105,10 +105,11 @@
     const selected = ui.otLine || 'cost.total';
     const incomeCats = [...new Set(cols.flatMap((q) => Object.keys((q.c && q.c.inCats) || {})))].filter((c) => !['Salary', 'Bonus'].includes(c)).sort((a, b) => a.localeCompare(b));
     const costCats = [...new Set(cols.flatMap((q) => Object.keys((q.c && q.c.cats) || {})))].sort((a, b) => a.localeCompare(b));
-    const opt = (id, label, indent) => `<option value="${esc(id)}"${selected === id ? ' selected' : ''}>${indent ? '↳ ' : ''}${esc(label)}</option>`;
-    const inc = `<optgroup label="Money in">${opt('in.total', 'Money in')}${opt('in.pay', 'Net pay')}${opt('in.bonus', 'Bonus')}${opt('in.other', 'Other')}${incomeCats.map((c) => opt('incat:' + c, c, true)).join('')}</optgroup>`;
-    const costs = `<optgroup label="Costs">${opt('cost.total', 'Costs total')}${TM_B.map(([b, label]) => opt('cost.' + b, label) + costCats.filter((c) => C.bucket6Of(c) === b).map((c) => opt('cat:' + c, c, true)).join('')).join('')}</optgroup>`;
-    return `<label class="ot-line-filter"><span class="muted sm">Chart line</span><select class="sel" data-ot="line" aria-label="Actuals chart line">${inc}${costs}</select></label>`;
+    const option = (id, label, indent) => `<button type="button" role="option" aria-selected="${selected === id}" class="ot-line-option${indent ? ' sub' : ''}${selected === id ? ' on' : ''}" data-ot="line-pick" data-v="${esc(id)}"><span>${indent ? '↳ ' : ''}${esc(label)}</span>${selected === id ? '<span class="ot-line-check" aria-hidden="true">✓</span>' : ''}</button>`;
+    const group = (label, items) => `<div class="ot-line-group"><div class="ot-line-group-title">${label}</div>${items.join('')}</div>`;
+    const income = group('Money in', [option('in.total', 'Money in'), option('in.spendable', 'Net pay'), option('in.bonus', 'Bonus'), option('in.direct', 'Other'), ...incomeCats.map((c) => option('incat:' + c, c, true))]);
+    const costs = group('Costs', [option('cost.total', 'Costs total'), ...TM_B.flatMap(([b, label]) => [option('cost.' + b, label), ...costCats.filter((c) => C.bucket6Of(c) === b).map((c) => option('cat:' + c, c, true))])]);
+    return `<div class="ot-line-filter"><span class="muted sm">Chart line</span><div class="ot-line-picker"><button type="button" class="ot-line-trigger" data-ot="line-menu" aria-haspopup="listbox" aria-expanded="${!!ui.otLineMenu}"><span>${esc(otLineLabel(selected))}</span><span class="ot-line-chevron" aria-hidden="true">${ui.otLineMenu ? '⌃' : '⌄'}</span></button>${ui.otLineMenu ? `<div class="ot-line-menu" role="listbox" aria-label="Select chart line">${income}${costs}</div>` : ''}</div></div>`;
   }
   // ---- charts: plain SVG, direct labels ----
   // one style for all three charts: blue bars, current cycle hatched, axis from zero, direct labels
@@ -173,11 +174,12 @@
     if (el && tab === 'fc') otWealth(el, fcRun());
     const w = document.querySelector('#sec-table .ot-w'); const nc = w && w.querySelector('thead th.tm-now'); if (w && nc && tab === 'act') { const ths = [...w.querySelectorAll('thead th')]; const lab = ths[0].offsetWidth; const act = ths.slice(1, ths.indexOf(nc) + 1); const need = (w.clientWidth - lab) / act.length; if (act[0].offsetWidth < need) act.forEach((t) => { t.style.minWidth = need + 'px'; }); } if (w && nc && tab === 'act') w.scrollLeft = Math.max(0, nc.offsetLeft + nc.offsetWidth - w.clientWidth);
   };
-  document.addEventListener('change', (ev) => { const s = ev.target.closest('select[data-ot="line"]'); if (!s) return; ui.otLine = s.value; ui.otAm = 'cost'; render(); });
   document.addEventListener('click', (ev) => {
+    const insidePicker = ev.target.closest('.ot-line-picker');
+    if (!insidePicker && ui.otLineMenu) { ui.otLineMenu = false; render(); }
     const b = ev.target.closest('[data-ot]'); if (!b) return; const a = b.dataset.ot, v = b.dataset.v;
-    // The chart-line select uses data-ot too, but must not be re-rendered on click:
-    // doing so detaches the native select before its dropdown/picker can open.
+    if (a === 'line-menu') { ui.otLineMenu = !ui.otLineMenu; render(); return; }
+    if (a === 'line-pick') { ui.otLine = v; ui.otAm = 'cost'; ui.otLineMenu = false; render(); return; }
     if (!['tab', 'am', 'fm', 'bk-open'].includes(a)) return;
     if (a === 'tab') ui.otTab = v; else if (a === 'am') ui.otAm = v; else if (a === 'fm') ui.otFm = v; else if (a === 'bk-open') { ui.otBkOpen = ui.otBkOpen || {}; ui.otBkOpen[v] = !ui.otBkOpen[v]; }
     render();

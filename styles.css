@@ -1215,6 +1215,16 @@ summary.sv-due::-webkit-details-marker { display: none; }
 .e-sum { margin: 0; min-height: 1.4em; }
 .eform .q-go { width: 100%; justify-content: center; }
 
-/* Over time → Actuals chart-line filter */
-.ot-line-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; min-width: 0; }
-.ot-line-filter .sel { flex: 1 1 auto; width: 100%; max-width: 100%; }
+/* Over time → Actuals chart-line picker */
+.ot-line-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; min-width: 0; position: relative; z-index: 5; }
+.ot-line-picker { position: relative; flex: 1 1 auto; min-width: 0; }
+.ot-line-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--surface-2); color: var(--ink); font: inherit; font-size: var(--fs-2); text-align: left; cursor: pointer; }
+.ot-line-trigger:focus-visible, .ot-line-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ot-line-chevron { color: var(--muted); font-size: 18px; line-height: 1; }
+.ot-line-menu { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 90; max-height: min(56vh, 440px); overflow-y: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); color: var(--ink); box-shadow: var(--sh-pop); -webkit-overflow-scrolling: touch; }
+.ot-line-group + .ot-line-group { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
+.ot-line-group-title { padding: 7px 10px 4px; color: var(--muted); font-size: var(--fs-cap); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.ot-line-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 40px; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-1); text-align: left; cursor: pointer; }
+.ot-line-option.sub { padding-left: 26px; color: var(--ink-2); }
+.ot-line-option.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.ot-line-check { flex: none; font-weight: 700; }
