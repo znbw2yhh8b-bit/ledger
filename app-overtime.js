@@ -176,6 +176,9 @@
   document.addEventListener('change', (ev) => { const s = ev.target.closest('select[data-ot="line"]'); if (!s) return; ui.otLine = s.value; ui.otAm = 'cost'; render(); });
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-ot]'); if (!b) return; const a = b.dataset.ot, v = b.dataset.v;
+    // The chart-line select uses data-ot too, but must not be re-rendered on click:
+    // doing so detaches the native select before its dropdown/picker can open.
+    if (!['tab', 'am', 'fm', 'bk-open'].includes(a)) return;
     if (a === 'tab') ui.otTab = v; else if (a === 'am') ui.otAm = v; else if (a === 'fm') ui.otFm = v; else if (a === 'bk-open') { ui.otBkOpen = ui.otBkOpen || {}; ui.otBkOpen[v] = !ui.otBkOpen[v]; }
     render();
   });
