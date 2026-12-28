@@ -81,6 +81,15 @@
       return { pts, account, name: a ? a.name : account, k, rows: keys.map((m) => rows[m]).reverse(), from: list[0].from, to: lastTo, implied, cpN, cpBad, neg, app, appOff, nIss, n: list.length, role: list[0].role };
     }).sort((x, y) => (x.role === 'savings') - (y.role === 'savings') || y.rows.length - x.rows.length);
   }
+  function manualBalanceAuditHtml() {
+    const anchors = (S.cfg.balanceAnchors || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const latest = new Map(); anchors.forEach((a) => { if (!latest.has(a.accountId)) latest.set(a.accountId, a); });
+    const rows = S.cfg.accounts.filter((a) => M.accountProfile(a).balanceMethod !== 'statement' && a.tier !== 'receivable').map((a) => {
+      const x = latest.get(a.key); return `<tr><td>${esc(a.name)}</td><td class="num">${x ? (x.currency && x.currency !== 'EUR' ? `${moneyNative(x.balance, x.currency)}<div class="muted sm">${fxRate(x.currency, x.date) ? '≈ ' + eur(x.balance * fxRate(x.currency, x.date), 2) : 'FX rate missing'}</div>` : eur(x.balance, 2)) : '—'}</td><td>${x ? fmtDate(x.date) : '<span class="muted">No manual balance recorded</span>'}</td><td>${x ? 'Manual' : '—'}</td></tr>`;
+    }).join('');
+    const history = anchors.slice(0, 8).map((x) => { const a = S.cfg.accounts.find((z) => z.key === x.accountId); return `<tr><td>${esc(a ? a.name : x.accountId)}</td><td>${fmtDate(x.date)}</td><td class="num">${x.currency && x.currency !== 'EUR' ? moneyNative(x.balance, x.currency) : eur(x.balance, 2)}</td><td>${x.supersedes ? '<span class="muted">Correction</span>' : 'Original'}</td></tr>`; }).join('');
+    return `<section class="card"><div class="card-h"><h2>Manual balance checks</h2><span class="muted sm">${anchors.length} saved record${anchors.length === 1 ? '' : 's'}</span></div><p class="muted sm">These values are dated manual valuations. Earlier records are retained when you correct a value. Statement-managed accounts are checked separately against their imported statements.</p><div class="tbl-w"><table class="tbl"><thead><tr><th>Account</th><th class="num">Latest value</th><th>As of</th><th>Source</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="muted">No manually valued accounts</td></tr>'}</tbody></table></div>${history ? `<details class="mt"><summary>Recent manual balance history</summary><div class="tbl-w"><table class="tbl"><thead><tr><th>Account</th><th>Date</th><th class="num">Value</th><th>Record</th></tr></thead><tbody>${history}</tbody></table></div></details>` : ''}</section>`;
+  }
   function reconHtml() {
     const L = reconInfo(); if (!L.length) return '';
     const bad = L.reduce((s, x) => s + x.nIss, 0), off = L.filter((x) => x.appOff).length;
@@ -146,6 +155,7 @@
     </section>
     ${cashCheckHtml(cl.key)}
     ${reconHtml()}
+    ${manualBalanceAuditHtml()}
     <section class="card"><details data-k="saved"><summary><h2 class="inl">Saved statements</h2><span class="muted sm">${stmts.length}</span></summary>
       <div class="tbl-w"><table class="tbl"><thead><tr><th>Account</th><th>Period</th><th class="num">Lines</th><th class="num">Closing</th><th>Check</th><th></th></tr></thead><tbody>
       ${stmts.map((st) => `<tr><td>${esc(st.account)}${st.role === 'savings' ? ' <span class="muted sm">' + esc(st.accountType) + '</span>' : ''}</td><td>${fmtDate(st.from)} ${st.from ? st.from.slice(0, 4) : ''} – ${fmtDate(st.to)} ${st.to ? st.to.slice(0, 4) : ''}</td><td class="num">${(st.tx || []).length}</td><td class="num">${st.closing != null ? eur(st.closing, 2) : '–'}</td><td>${st.reconciled ? `<span class="ok">${icon('check', 'sm')} to the cent</span>` : st.reconciled === false ? `<span class="neg">${icon('alert', 'sm')} differs</span>` : st.partial ? '<span class="muted sm">so far, from the SG export: the PDF replaces it</span>' : '<span class="muted sm">CSV</span>'}</td><td class="act"><button class="btn-x ${ui.armed === st.id ? 'armed' : ''}" data-act="del-st" data-v="${esc(st.id)}" aria-label="Delete">${ui.armed === st.id ? 'Delete?' : icon('x')}</button></td></tr>`).join('')}
@@ -192,12 +202,35 @@
     return '<section class="card"><div class="card-h"><h2>Last twelve months</h2><span class="muted sm">Filled: closed · ring: open · dashed: a statement is missing · tap a month</span></div><div class="mstrip" role="group" aria-label="Month status">' + ms.map((m) => '<button type="button" class="mm ' + m.state + (sel && sel.k === m.k ? ' on' : '') + '" data-act="upd-m" data-v="' + m.k + '" aria-pressed="' + !!(sel && sel.k === m.k) + '"><span class="mk" aria-hidden="true"></span><span>' + esc(ML(m.k, true).replace(/ \d{4}$/, '')) + '</span><span class="sr">' + lab[m.state] + '</span></button>').join('') + '</div>'
       + (sel ? '<p class="sm mt"><b>' + esc(ML(sel.k, true)) + ':</b> ' + (sel.missing.length ? 'no statement lines from ' + esc(sel.missing.join(', ')) + '.' : sel.state === 'none' ? 'no statements yet.' : sel.state === 'closed' ? 'closed, every account has its statement.' : 'still open.') + '</p>' : '') + '</section>';
   }
+  function forecastAuditHtml() {
+    let issues = [];
+    try { issues = M.fcChecks(fcRun(), 0.01); } catch (e) { issues = ['Forecast could not be checked: ' + (e && e.message ? e.message : 'unknown error')]; }
+    return `<section class="card"><div class="card-h"><h2>Forecast integrity</h2>${issues.length ? `<span class="chip chip-bad">${icon('alert', 'sm')}${issues.length} issue${issues.length === 1 ? '' : 's'}</span>` : `<span class="chip chip-good">${icon('check', 'sm')}All checks pass</span>`}</div>
+      <p class="sm muted">Checks that yearly income, costs, left over, asset contributions and closing wealth reconcile, and that each year opens at the previous year's closing value.</p>
+      ${issues.length ? `<ul class="sm">${issues.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="sm ok">Forecast totals reconcile within €0.01.</p>`}</section>`;
+  }
+  function transactionIntegrityHtml() {
+    const s = D.entryStats || {}, amb = D.live && D.live.ambiguous || [], unmatched = D.live && D.live.unmatched || [];
+    const pairN = s.transferPairs || 0, transferUnresolved = s.transferUnresolved || [], matchN = s.reconciled || 0, unmatchedN = s.unmatched || 0;
+    return `<section class="card"><div class="card-h"><h2>Transaction integrity</h2>${amb.length ? `<span class="chip chip-warn">${icon('alert', 'sm')}${amb.length} ambiguous</span>` : `<span class="chip chip-good">${icon('check', 'sm')}No ambiguous source matches</span>`}</div>
+      <div class="tm-w"><table class="tm-t ot-t w-kv"><tbody>
+        <tr><th class="tm-l">Canonical transactions</th><td class="num">${frNum(s.canonical || 0)}</td></tr>
+        <tr><th class="tm-l">Manual / Apple Pay sources matched</th><td class="num">${frNum(matchN)}</td></tr>
+        <tr><th class="tm-l">Transfer pairs identified</th><td class="num">${frNum(pairN)}</td></tr>
+        <tr><th class="tm-l">Transfer candidates needing review</th><td class="num">${frNum(transferUnresolved.length)}</td></tr>
+        <tr><th class="tm-l">Unmatched manual / paid-in entries</th><td class="num">${frNum(unmatchedN)}</td></tr>
+      </tbody></table></div>
+      ${amb.length ? `<p class="sm muted mt">Ambiguous manual / Apple Pay sources have multiple possible statement matches. They are withheld from the reporting projection to avoid double-counting.</p><ul class="sm">${amb.slice(0, 8).map(x => `<li>${esc(fmtDate(x.date))} · ${eur(x.amount, 2)} · ${esc(x.account)} · ${x.candidateIds.length} possible statement lines</li>`).join('')}</ul>` : ''}${transferUnresolved.length ? `<p class="sm muted mt">Potential transfer legs with multiple or competing counterparts are not auto-paired.</p><ul class="sm">${transferUnresolved.slice(0, 8).map(x => `<li>${esc(fmtDate(x.date))} · ${eur(x.amount, 2)} · ${esc(x.account)} · ${esc(x.description)}</li>`).join('')}</ul>` : ''}${unmatched.length ? `<p class="sm muted mt">${unmatched.length} manual / Apple Pay source${unmatched.length === 1 ? '' : 's'} had no exact statement match. Closed months continue to use statements as the reporting authority; unmatched sources remain in this audit.</p><ul class="sm">${unmatched.slice(0, 8).map(x => `<li>${esc(fmtDate(x.date))} · ${eur(x.amount, 2)} · ${esc(x.account)} · ${esc(x.description || 'Manual entry')}</li>`).join('')}</ul>` : `<p class="sm muted mt">Statement and manual sources are linked only on unique same-account, same-currency, same-direction, exact-amount matches within five days. Transfers are paired only when the opposite leg is uniquely identifiable.</p>`}
+    </section>`;
+  }
   function vUpdate() {
     const N = D.now; const F = freshness();
     const st = (d) => { if (!d) return ['bad', 'none yet']; const a = daysBetween(d, D.today); return [a <= 3 ? 'good' : a <= 10 ? 'warn' : 'bad', a <= 0 ? 'today' : a === 1 ? 'yesterday' : `${a} days ago`]; };
     const tiles = `<div class="tm-w ot-w"><table class="tm-t ot-t w-kv"><thead><tr><th class="tm-l">Source</th><th class="num">Runs to</th><th class="num tm-u">Age</th></tr></thead><tbody>${F.map((f) => { const [k, t] = st(f.last); return `<tr><th scope="row" class="tm-l"><i class="mk mk-${k}" aria-hidden="true"></i> ${esc(f.name)}</th><td class="num">${f.last ? esc(fmtDate(f.last)) : '<span class="muted">–</span>'}</td><td class="num tm-u">${esc(t)}</td></tr>`; }).join('')}</tbody></table></div>`;
     const stmts = Object.values(S.stmts).filter((x) => x.mid).length;
     return `
+    ${forecastAuditHtml()}
+    ${transactionIntegrityHtml()}
     <section class="card"><div class="card-h"><h2>Data freshness</h2><span class="muted sm">Latest line or balance</span></div>${tiles}</section>
     <section class="card"><div class="card-h"><h2>Apple Pay</h2><span class="muted sm">ApplePay.txt from iCloud Drive</span></div><div class="row wrap ap-row">${apBtn()}</div></section>
     <section class="card"><details data-k="upd-files"><summary><h2 class="inl">What each file does</h2></summary>

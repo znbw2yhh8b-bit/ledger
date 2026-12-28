@@ -16,6 +16,7 @@ A personal finance app for one person, built for the iPad. Plain static files: H
 | `config.js` | Storage choice: empty = this iPad only; Supabase url + anonKey = your Supabase project |
 | `storage.js` | **The only code that touches storage.** `Store.init / get / set / list / remove`, two backends (local IndexedDB, Supabase) |
 | `core.js` | Shared helpers, statement maths, categories, buckets, pay cycle |
+| `entries.js` | Canonical transaction engine: source adapters, unique manual/statement reconciliation, transfer pairing and the compatibility projection consumed by reporting pages |
 | `model.js` | The engine: forecast (first column = rest of this year, then 5 full years; PEA block bootstrap on MSCI World EUR history), settings defaults and migration |
 | `app-shell.js` | Routing, navigation, page header, persistence (calls `Store`), shared components |
 | `app-now.js` | Current cycle, quick add, Apple Pay helpers |
@@ -24,13 +25,12 @@ A personal finance app for one person, built for the iPad. Plain static files: H
 | `app-plan.js` | The one forecast run (`fcRun`), goals |
 | `app-time.js`, `app-overtime.js` | Over time (Actuals, Forecast) |
 | `app-assume.js` | Assumptions (income, costs, savings order, returns, inflation) |
-| `app-update.js` | Update page: add files, month-close checklist, reconciliation |
+| `app-update.js` | Update page: add files, month-close checklist, reconciliation, forecast and transaction-integrity audits |
 | `app-settings.js` | Settings, Apple Pay log reader |
 | `app-events.js` | Click and input handlers |
 | `app-files.js` | File readers (Ledger CSV template, Trade Republic, Revolut, SG CSV), export and import, startup |
 | `styles.css` | The one stylesheet (light and dark) |
-| `manifest.webmanifest`, `icons/` | Home Screen app |
-| `vendor/supabase.js` | Supabase client v2.119.0, loaded only when `config.js` names a Supabase project |
+| `manifest.webmanifest`, `icons/` | Home Screen app icons and install metadata |
 
 ## Storage keys
 
@@ -38,7 +38,7 @@ Each key holds one JSON value.
 
 | Key | Holds |
 |---|---|
-| `model` | Settings, accounts and balances, assumptions, savings order, goals, Paul, pay, payslip, PEA holdings and trades, `lastExport` |
+| `model` | Settings, accounts and balances, dated manual balance anchors, FX rates, assumptions, savings order, goals, Paul, pay, payslip, PEA holdings and trades, `lastExport` |
 | `rules` | `{ list: [[keyword, category, account], ...] }`: your category rules |
 | `overrides` | `{ map: {lineId: category}, oneoff: {lineId: true}, reviewed: {cycle: date} }`: category fixes, one-offs, closed cycles |
 | `snapshots` | `{ points: {date: {account: balance}}, auto }`: balances recorded at each close (history) |
@@ -81,7 +81,7 @@ date,account,amount,description,currency,balance,category,id
 ```
 
 - **Accounts:** `sg`, `rev`, `fo`, `tr`, `la`, `ld` become statements. `pea`, `other`, `pee`, `pc` and any account key of yours only update the balance, taken from the last row with a balance.
-- **Duplicates:** lines already imported are skipped, matched by id, or by date + amount + description.
+- **Duplicates:** rows receive stable IDs based on account, date, amount, full description and same-row occurrence. Overlapping imports deduplicate by ID, so repeated identical purchases are not collapsed by a short-description match.
 - **Categories:** your rules apply, and a filled `category` overrides them. Lines still "To classify" are listed in the close checklist. Classifying one offers "Always file … as …", which saves a new rule.
 - **Transfers** between your own accounts are filed as "Between my accounts" by the rules.
 - **Balance check:** the file's last balance minus its lines must equal the previous statement's closing. A gap is shown before you save.
@@ -138,9 +138,18 @@ create policy "own rows" on public.ledger_kv
 3. In `config.js`, set `url` and `anonKey` from **Project settings > API**. The anon key is meant to be public: row level security keeps the rows yours.
 4. Open the app, sign in, then **Settings > Import data** with your latest export. Data is not copied from the iPad automatically.
 
-The app then saves every change to Supabase and reloads changes from other devices each time you come back to it. If two devices edit the same thing at once, the last save wins.
+The optional Supabase backend requires the Supabase JavaScript v2 UMD client at `vendor/supabase.js`. The supplied `config.js` is intentionally blank, so the package runs locally on this iPad by default. If you configure Supabase, add the client file before deployment. The app then saves every change to Supabase and reloads changes from other devices each time you come back to it. If two devices edit the same thing at once, the last save wins.
 
 **Another backend:** write an object with `init`, `get`, `set`, `list` and `remove` in `storage.js`, and pick it in the `Store` line at the bottom. No page needs to change.
+
+## Changes in v11.16
+
+- All reporting pages now consume a canonical transaction projection. Statement, Apple Pay, manual, paid-in and cash-in-hand origins are retained as provenance; matched manual / Apple Pay sources are linked to a single statement-backed canonical entry.
+- Reconciliation requires same account, currency, direction and exact cent amount within five days, and only unique one-to-one matches are automatic. Ambiguous and unmatched sources remain visible in Update > Transaction integrity and are not silently double-counted.
+- Transfer legs are paired only when the opposite account-side entry is uniquely identifiable. The Update audit shows confirmed pairs and unresolved candidates; same-account Revolut pocket movements and currency-exchange lines are not treated as cross-account transfers.
+- Savings-account statement legs are retained in the canonical ledger and paired to their current-account counterparts, while remaining outside the legacy P&L projection to avoid double counting.
+- Ledger-template imports now deduplicate by stable transaction ID, not a truncated merchant fingerprint. This preserves separate identical purchases on the same date. Overlapping statement periods are consolidated using stable IDs and the earliest opening / latest closing anchors.
+- Existing source documents remain the persisted provenance records. The canonical ledger is deterministically rebuilt from them on load; no destructive backup migration is required.
 
 ## Changes in v11.10
 

@@ -226,10 +226,75 @@
       ],
     };
   }
+  // Canonical account semantics. Legacy `tier` remains the persisted/UI field for compatibility;
+  // the profile below is the single interpretation used by balance and liquidity calculations.
+  const ACCOUNT_PROFILE = {
+    sg: { kind: 'cash', balanceMethod: 'statement', liquidity: 'now', group: 'cash' },
+    tr: { kind: 'cash', balanceMethod: 'statement', liquidity: 'now', group: 'cash' },
+    fo: { kind: 'cash', balanceMethod: 'statement', liquidity: 'now', group: 'cash' },
+    rev: { kind: 'cash', balanceMethod: 'statement', liquidity: 'now', group: 'cash' },
+    la: { kind: 'savings', balanceMethod: 'statement', liquidity: 'now', group: 'la' },
+    ld: { kind: 'savings', balanceMethod: 'statement', liquidity: 'now', group: 'ld' },
+    pea: { kind: 'investment', balanceMethod: 'valuation', liquidity: 'days', group: 'pea' },
+    other: { kind: 'investment', balanceMethod: 'valuation', liquidity: 'days', group: 'other' },
+    pee: { kind: 'locked', balanceMethod: 'valuation', liquidity: 'locked', group: 'pee' },
+    pc: { kind: 'locked', balanceMethod: 'valuation', liquidity: 'locked', group: 'pc' },
+    dep: { kind: 'otherAsset', balanceMethod: 'valuation', liquidity: 'locked', group: 'dep' },
+  };
+  function accountProfile(a) {
+    a = a || {}; const base = ACCOUNT_PROFILE[a.key] || {};
+    const tierKind = a.tier === 'cash' ? 'cash' : a.tier === 'savings' ? 'savings' : a.tier === 'invest' ? 'investment' : a.tier === 'locked' ? 'locked' : a.tier === 'receivable' ? 'receivable' : 'otherAsset';
+    const name = String(a.name || '').toLowerCase();
+    const liquidityDefault = a.tier === 'cash' || a.tier === 'savings' || /other cash/.test(name) ? 'now' : a.tier === 'locked' || a.key === 'dep' ? 'locked' : 'days';
+    return {
+      kind: a.kind || base.kind || tierKind,
+      balanceMethod: a.balanceMethod || base.balanceMethod || (a.hand || /other cash/i.test(name) ? 'manual' : a.tier === 'cash' || a.tier === 'savings' ? 'statement' : 'valuation'),
+      liquidity: a.liquidity || base.liquidity || liquidityDefault,
+      group: a.group || base.group || (a.tier === 'cash' ? 'cash' : ['la','ld','pea','other','pee','pc','dep'].includes(a.key) ? a.key : 'dep'),
+      includeInNetWorth: a.tier !== 'receivable' && a.includeInNetWorth !== false,
+    };
+  }
+  // Roll a balance anchor to another date. Transactions on the anchor date are already
+  // reflected in an end-of-day balance and are therefore deliberately excluded.
+  function rollBalance(anchor, targetDate, txs) {
+    if (!anchor || anchor.balance == null || !anchor.date || !targetDate) return null;
+    const forward = targetDate >= anchor.date;
+    const lines = (txs || []).filter((t) => t.date &&
+      (forward ? t.date > anchor.date && t.date <= targetDate : t.date > targetDate && t.date <= anchor.date));
+    const delta = r2(sum(lines, (t) => +t.amt || 0) * (forward ? 1 : -1));
+    return { balance: r2(+anchor.balance + delta), delta, lineCount: lines.length };
+  }
+  // Keep one numerical anchor per account/date/value while retaining every source reference.
+  function dedupeBalanceAnchors(anchors) {
+    const map = new Map();
+    (anchors || []).forEach((a) => {
+      if (!a || a.balance == null || !a.accountId || !a.date) return;
+      const key = `${a.accountId}|${a.date}|${r2(+a.balance)}`;
+      if (!map.has(key)) map.set(key, { ...a, balance: r2(+a.balance), sources: [] });
+      const x = map.get(key); (a.sources || [a.source].filter(Boolean)).forEach((src) => { if (src && !x.sources.includes(src)) x.sources.push(src); });
+    });
+    return [...map.values()].sort((a, b) => a.accountId.localeCompare(b.accountId) || a.date.localeCompare(b.date));
+  }
+  function statementAccountKey(st) {
+    if (!st) return null;
+    if (st.acctKey) return st.acctKey;
+    const account = String(st.account || '').toUpperCase(); const type = String(st.accountType || '').toUpperCase();
+    if (account === 'REV' || /REVOLUT/.test(type)) return 'rev';
+    if (account === 'TR' || /TRADE REPUBLIC/.test(type)) return 'tr';
+    if (account === 'FO' || /FORTUNEO/.test(type)) return 'fo';
+    if (account === 'SG-3118' || /LIVRET A/.test(type)) return 'la';
+    if (account === 'SG-0757' || /LDDS/.test(type)) return 'ld';
+    if (account.startsWith('SG')) return 'sg';
+    return null;
+  }
+  function normalizeAccount(a) {
+    const p = accountProfile(a); return { ...a, kind: p.kind, balanceMethod: p.balanceMethod, liquidity: p.liquidity, group: p.group, includeInNetWorth: p.includeInNetWorth };
+  }
   function mergeConfig(saved) {
-    const d = defaults(); if (!saved) return d;
+    const d = defaults(); if (!saved) { d.accounts = d.accounts.map(normalizeAccount); return d; }
     const o = { ...d, ...migrate(saved), targets: { ...d.targets, ...(saved.targets || {}) } };
     if (!Array.isArray(o.accounts)) o.accounts = d.accounts;
+    o.accounts = o.accounts.map(normalizeAccount);
     if (!o.assume || !o.assume.income) o.assume = d.assume;
     if (!Array.isArray(o.goals)) o.goals = d.goals;
     return o;
@@ -407,7 +472,7 @@
     return { key, kind, code: colCode(key, kind), in: { pay: st.income.spendable - oth, bonus: st.income.bonus, other: oth + direct, total: st.income.total }, cost: { ...cost, total: costT }, cats, left: st.left, direct: { ...zeroA(), ...(st.income.directBy || { pee: direct }) }, assets: { ...assets, total: sumO(assets) } };
   }
 
-  const Model = { setRows, extraKeys, BASE_ROWS, defaultPay, payCalc, BUCKETS, SPEND, DEFAULT_MAP, RENAMED, NOFLAG, bucketOf, flaggable, monthPL, salaryRefs, runRate, suggestOneoffs, defaults, defaultAssume, migrate, mergeConfig, fromPrevious, A_VERSION, MN, colCode, yearCode, fyOf, ACCT_ROWS, FC_YEARS, balRows, lineAt, forecast, forecastPath, fcChecks, mcChecks, mktMonths, seedAnnual, colFromStatement, seeded, gauss };
+  const Model = { accountProfile, normalizeAccount, statementAccountKey, rollBalance, dedupeBalanceAnchors, setRows, extraKeys, BASE_ROWS, defaultPay, payCalc, BUCKETS, SPEND, DEFAULT_MAP, RENAMED, NOFLAG, bucketOf, flaggable, monthPL, salaryRefs, runRate, suggestOneoffs, defaults, defaultAssume, migrate, mergeConfig, fromPrevious, A_VERSION, MN, colCode, yearCode, fyOf, ACCT_ROWS, FC_YEARS, balRows, lineAt, forecast, forecastPath, fcChecks, mcChecks, mktMonths, seedAnnual, colFromStatement, seeded, gauss };
   if (typeof module !== 'undefined' && module.exports) module.exports = Model; else root.Model = Model;
 })(typeof window !== 'undefined' ? window : globalThis);
 

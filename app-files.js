@@ -106,14 +106,18 @@
       }
       const sav = TPL_SAV[key]; const code = sav ? sav[0] : key === 'sg' ? sgMain() : TPL_CASH[key];
       const old = Object.values(S.stmts).filter((o) => o.account === code || (sav && o.acctKey === key)).flatMap((o) => o.tx || []);
-      const ids = new Set(old.map((t) => t.id)); const pool = old.map((t) => ({ k: t.date + '|' + C.r2(t.amt) + '|' + String(t.desc || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10), used: false }));
+      const ids = new Set(old.map((t) => t.id));
       const seen = {}; let dupes = 0; const tx = [];
       rows.filter((x) => x.amt !== 0).forEach((x) => {
         const base = key + '|' + x.d + '|' + x.amt + '|' + x.desc; seen[base] = (seen[base] || 0) + 1;
         const id = x.ref ? 'x' + hh(key + '|' + x.ref) : 't' + hh(base + '|' + seen[base]);
-        const fk = x.d + '|' + x.amt + '|' + x.desc.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); const p = pool.find((q) => !q.used && q.k === fk);
-        if (ids.has(id) || p) { if (p) p.used = true; dupes++; return; }
-        const t = { id, date: x.d, vdate: x.d, desc: x.desc || '(no description)', det: [], amt: x.amt, acct: code }; if (x.cat) t.cat0 = x.cat; tx.push(t);
+        if (ids.has(id)) {
+          dupes++;
+          const prior = old.find((o) => o.id === id);
+          if (prior) tx.push({ ...prior });
+          return;
+        }
+        const t = { id, date: x.d, vdate: x.d, desc: x.desc || '(no description)', det: [], amt: x.amt, acct: code, currency: x.cur || 'EUR' }; if (x.cat) t.cat0 = x.cat; tx.push(t);
       });
       // balance check: the file's closing less every line in it gives its opening, which must equal the closing of the statement before
       const all = rows.reduce((s, x) => s + x.amt, 0); const from = rows[0].d, to = rows[rows.length - 1].d;
@@ -150,6 +154,29 @@
     ui.busy = null; render();
     setTimeout(() => { const p = document.querySelector('.pend'); if (p) p.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60);
   }
+  function mergeTemplateStatement(st) {
+    const related = Object.values(S.stmts).filter((o) => o.id !== st.id && o.account === st.account &&
+      (o.acctKey || null) === (st.acctKey || null) && (o.bank === 'TPL' || o.kind === 'statement') && o.from && o.to && o.from <= st.to && o.to >= st.from);
+    if (!related.length) return st;
+    const sources = related.concat([st]).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+    const byId = new Map();
+    sources.forEach(src => (src.tx || []).forEach(t => {
+      if (!byId.has(t.id)) byId.set(t.id, { ...t });
+      else {
+        // Keep the previously saved copy (including category corrections) when IDs agree.
+        const saved = related.find(o => (o.tx || []).some(x => x.id === t.id));
+        if (saved) byId.set(t.id, { ...saved.tx.find(x => x.id === t.id) });
+      }
+    }));
+    const closingSource = sources.filter(x => x.closing != null).sort((a, b) => b.to.localeCompare(a.to))[0];
+    const openingSource = sources.find(x => x.opening != null);
+    const merged = { ...st, id: `${st.account}_${sources[0].from}_${sources[sources.length - 1].to}_tpl`,
+      from: sources[0].from, to: sources.reduce((m, x) => x.to > m ? x.to : m, st.to),
+      opening: openingSource ? openingSource.opening : null, closing: closingSource ? closingSource.closing : null,
+      tx: Array.from(byId.values()).sort((a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id))),
+      mergedFrom: sources.map(x => x.id), reconciled: null, _removeStatementIds: related.map(x => x.id) };
+    return merged;
+  }
   async function savePending() {
     const cfg = S.cfg; let n = 0, lastTo = null, skipped = 0;
     for (const p of ui.pending) {
@@ -157,7 +184,9 @@
       if (p.kind === 'trpea') { n++; continue; }
       if (p.kind === 'bal') { const a = acct(p.acctKey); if (a && p.date >= (a.asOf || '')) { a.balance = p.balance; a.asOf = p.date; } n++; continue; }
       if (p.kind === 'statement') {
-        const st = { ...p }; delete st.partial; delete st.pea;
+        let st = { ...p }; delete st.partial; delete st.pea;
+        if (st.bank === 'TPL') st = mergeTemplateStatement(st);
+        const removeIds = st._removeStatementIds || []; delete st._removeStatementIds;
         for (const old of Object.values(S.stmts)) {
           if ((old.partial || old.mid || old.bank === 'CSV') && old.id !== st.id && old.account === st.account && old.from >= st.from && old.to <= st.to) {
             // classifications made on the earlier lines follow the same payment in the new statement
@@ -174,6 +203,7 @@
         }
         if (st.mid || st.bank === 'CSV') { const have = new Set(); Object.values(S.stmts).filter((o) => o.account === st.account && o.id !== st.id).forEach((o) => (o.tx || []).forEach((t) => have.add(t.id))); const before = st.tx.length; st.tx = st.tx.filter((t) => !have.has(t.id)); if (!st.tx.length) { skipped += before; continue; } st.from = st.tx[0].date; st.to = st.tx[st.tx.length - 1].date; }
         const prevF = S.stmts[st.id] && S.stmts[st.id].file; if (prevF) st.file = prevF;
+        for (const id of removeIds) await deleteStmt(id);
         S.stmts[st.id] = st; n++; await writeStmt(st);
         const key = st.role === 'savings' ? (st.acctKey || (cfg.accounts.find((x) => x.name.includes('••' + String(st.account).slice(-4))) || {}).key) : String(st.account).startsWith('SG') ? 'sg' : st.acctKey || null;
         if (key && st.closing != null) { const a = acct(key); if (a && st.to >= (a.asOf || '')) { a.balance = st.closing; a.asOf = st.to; } }

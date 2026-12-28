@@ -24,11 +24,17 @@
     return `
     <section class="card"><details data-k="accounts"${dop('accounts', false)}><summary><h2 class="inl">Accounts</h2><span class="muted sm">What counts in net worth, and how the forecast treats it</span></summary><div class="mt">
       <div class="tbl-w"><table class="tbl acc"><thead><tr><th>Name</th><th>Type</th><th>Currency</th><th>Availability</th><th class="num">Balance</th><th></th></tr></thead><tbody>
-      ${cfg.accounts.map((a) => `<tr><td><input class="inp" data-acc="${a.key}" data-f="name" value="${esc(a.name)}" aria-label="Name"></td><td><select class="sel sm" data-acc="${a.key}" data-f="tier" aria-label="Type">${TIERS.map(([t, l]) => `<option value="${t}" ${a.tier === t ? 'selected' : ''}>${l}</option>`).join('')}</select>${a.tier === 'cash' && (a.hand || !acctHasFiles(a)) ? `<label class="chk sm"><input type="checkbox" data-acc="${a.key}" data-f="hand" ${a.hand ? 'checked' : ''}> By hand</label>` : ''}</td><td><select class="sel sm" data-acc="${a.key}" data-f="cur" aria-label="${esc(a.name)} currency" ${a.fromHold ? 'disabled' : ''}><option value="EUR">€</option><option value="USD" ${isUsd(a) ? 'selected' : ''}>$</option></select></td><td><div class="av"><select class="sel sm av-${availOf(a)}" data-acc="${a.key}" data-f="avail" aria-label="${esc(a.name)} availability">${AVAIL.map(([v, l]) => `<option value="${v}" ${availOf(a) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>${availOf(a) === 'locked' ? `<label class="sm muted av-u">until <input class="inp sm-inp" type="month" data-acc="${a.key}" data-f="unlock" value="${esc(a.unlock || '')}" aria-label="${esc(a.name)} unlocks"></label>` : ''}</div></td><td class="num">${isUsd(a) ? `${usdTxt(a.balCur)}<div class="muted sm">≈ ${eur(a.balance, 2)}</div>` : eur(a.balance, 2)}<div class="muted sm">${fmtDate(a.asOf)}${a.fromHold ? ' · from Holdings' : ''}</div></td><td class="act"><button class="btn-x ${ui.armed === 'acc-' + a.key ? 'armed' : ''}" data-act="acc-del" data-v="${a.key}" aria-label="Delete">${ui.armed === 'acc-' + a.key ? 'Delete?' : icon('x')}</button></td></tr>`).join('')}
+      ${cfg.accounts.map((a) => `<tr><td><input class="inp" data-acc="${a.key}" data-f="name" value="${esc(a.name)}" aria-label="Name"></td><td><select class="sel sm" data-acc="${a.key}" data-f="tier" aria-label="Type">${TIERS.map(([t, l]) => `<option value="${t}" ${a.tier === t ? 'selected' : ''}>${l}</option>`).join('')}</select>${a.tier === 'cash' && (a.hand || !acctHasFiles(a)) ? `<label class="chk sm"><input type="checkbox" data-acc="${a.key}" data-f="hand" ${a.hand ? 'checked' : ''}> By hand</label>` : ''}</td><td><select class="sel sm" data-acc="${a.key}" data-f="cur" aria-label="${esc(a.name)} currency" ${a.fromHold || M.accountProfile(a).balanceMethod === 'statement' ? 'disabled' : ''}>${['EUR', ...FX_CURRENCIES].map(c => `<option value="${c}" ${currencyOf(a) === c ? 'selected' : ''}>${c} · ${currencySymbol(c)}</option>`).join('')}</select></td><td><div class="av"><select class="sel sm av-${availOf(a)}" data-acc="${a.key}" data-f="avail" aria-label="${esc(a.name)} availability">${AVAIL.map(([v, l]) => `<option value="${v}" ${availOf(a) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>${availOf(a) === 'locked' ? `<label class="sm muted av-u">until <input class="inp sm-inp" type="month" data-acc="${a.key}" data-f="unlock" value="${esc(a.unlock || '')}" aria-label="${esc(a.name)} unlocks"></label>` : ''}</div></td><td class="num">${isForeign(a) ? `${moneyNative(a.balCur, a.cur)}<div class="muted sm">≈ ${eur(a.balance, 2)}${fxRate(a.cur) ? (fxImpact(a) == null ? '' : ` · FX ${fxImpact(a) >= 0 ? '+' : '−'}${eur(Math.abs(fxImpact(a)), 2)}`) : ' · rate missing'}</div>` : eur(a.balance, 2)}<div class="muted sm">${fmtDate(a.asOf)}${a.fromHold ? ' · from Holdings' : ''}</div></td><td class="act"><button class="btn-x ${ui.armed === 'acc-' + a.key ? 'armed' : ''}" data-act="acc-del" data-v="${a.key}" aria-label="Delete">${ui.armed === 'acc-' + a.key ? 'Delete?' : icon('x')}</button></td></tr>`).join('')}
       </tbody></table></div>
-      <form id="acc-form" class="row wrap mt"><input id="a-name" class="inp grow" placeholder="New account, e.g. Boursobank" required aria-label="Account name"><select id="a-tier" class="sel" aria-label="Type">${TIERS.map(([t, l]) => `<option value="${t}">${l}</option>`).join('')}</select><select id="a-cur" class="sel" aria-label="Currency"><option value="EUR">€</option><option value="USD">$</option></select><input id="a-bal" class="inp num w8" inputmode="decimal" placeholder="Balance" aria-label="Balance"><label class="chk sm"><input type="checkbox" id="a-hand"> By hand (cash)</label><button class="btn-sm" type="submit">${icon('plus', 'sm')} Add</button></form>
+      <form id="acc-form" class="row wrap mt"><input id="a-name" class="inp grow" placeholder="New account, e.g. Boursobank" required aria-label="Account name"><select id="a-tier" class="sel" aria-label="Type">${TIERS.map(([t, l]) => `<option value="${t}">${l}</option>`).join('')}</select><select id="a-cur" class="sel" aria-label="Currency"><option value="EUR">EUR · €</option>${FX_CURRENCIES.map(c => `<option value="${c}">${c} · ${currencySymbol(c)}</option>`).join('')}</select><input id="a-bal" class="inp num w8" inputmode="decimal" placeholder="Balance" aria-label="Balance"><label class="chk sm"><input type="checkbox" id="a-hand"> By hand (cash)</label><button class="btn-sm" type="submit">${icon('plus', 'sm')} Add</button></form>
       <p class="sm muted">Returns, volatility, ceilings and the savings order are on the Assumptions page.</p>
     </div></details></section>
+    <section class="card"><details data-k="fx-rates"${dop('fx-rates', false)}><summary><h2 class="inl">Exchange rates</h2><span class="muted sm">Dated rates · EUR per 1 unit</span></summary>
+      <p class="sm muted mt">Enter euros received for one unit of foreign currency (for example, 1 USD = 0.92 EUR). Rates are manual, not live. A rate applies from its date until the next dated rate.</p>
+      <form id="fx-rate-form" class="row wrap mt"><select class="sel" id="fx-currency" aria-label="Currency">${FX_CURRENCIES.map(c => `<option value="${c}">${c}</option>`).join('')}</select><input class="inp" type="date" id="fx-date" value="${D.today}" max="${D.today}" aria-label="Effective date" required><input class="inp num w8" inputmode="decimal" id="fx-rate" placeholder="EUR per unit" aria-label="EUR per unit" required><button class="btn-sm" type="submit">Save rate</button></form>
+      <div class="tbl-w mt"><table class="tbl"><thead><tr><th>Currency</th><th>Date</th><th class="num">EUR per unit</th><th></th></tr></thead><tbody>
+      ${FX_CURRENCIES.flatMap(c => ((cfg.fxRates || {})[c] || []).map(x => ({...x, cur:c}))).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30).map(x => `<tr><td>${x.cur}</td><td>${fmtDate(x.date)}</td><td class="num">${frNum(+x.rate, 6)}</td><td class="act"><button type="button" class="btn-x" data-act="fx-rate-del" data-v="${x.cur}|${x.date}" aria-label="Delete rate">${icon('x')}</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No manual exchange rates yet.</td></tr>'}
+      </tbody></table></div></details></section>
     ${catsCardHtml()}${cashCardHtml()}
     <section class="card"><details data-k="buckets"${dop('buckets', false)}><summary><h2 class="inl">Categories to buckets</h2><span class="muted sm">Which of the six buckets each category counts in</span></summary>
       <div class="bk">${C.BUCKET6.map(([b, n]) => `<div><h3>${esc(n)}</h3>${C.CATS.map(([c]) => c).filter((c) => C.bucket6Of(c) === b).map((c) => `<label class="bk-r"><span class="grow">${esc(c)}</span><select class="sel sm" data-bk6="${esc(c)}" aria-label="Bucket for ${esc(c)}">${C.BUCKET6.map(([k, l]) => `<option value="${k}" ${k === b ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`).join('') || '<p class="muted sm">None</p>'}</div>`).join('')}</div>
@@ -59,7 +65,7 @@
   // safe to spend: the current account now, less what is still due before the statement closes, plus pay still to come
   function safeInfo(N) {
     // every current account you can pay from today (SG, Revolut, Trade Republic cash, Fortuneo), not savings
-    const accs = S.cfg.accounts.filter((a) => a.tier === 'cash'); if (!accs.length) return null;
+    const accs = S.cfg.accounts.filter((a) => M.accountProfile(a).group === 'cash' && M.accountProfile(a).includeInNetWorth); if (!accs.length) return null;
     const sg = accs.find((a) => a.key === 'sg') || accs[0];
     const d = dueThisMonth(N); const asOf = sg.asOf || D.today;
     const outL = d.items.filter((x) => x.amt < 0 && !x.paid && (!x.date || x.date >= asOf || x.late));
@@ -150,24 +156,24 @@
   // line format: 2026-11-06 12:31 | 4,50 € | Monoprix | SG Visa   (also accepts ; or tab between fields)
   function hash8(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
   function apParse(text) {
-    const out = [];
+    const out = []; let missingFx = 0;
     String(text || '').split(/\r?\n/).forEach((raw) => {
       const line = raw.trim(); if (!line || /^#/.test(line)) return;
       const f = line.split(/\s*[|;\t]\s*/); if (f.length < 2) return;
       const dm = /(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/.exec(f[0]) || /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(f[0]);
       if (!dm) return; const date = dm[0].includes('/') ? `${dm[3]}-${pad(+dm[2])}-${pad(+dm[1])}` : `${dm[1]}-${dm[2]}-${dm[3]}`;
-      const a = f[1]; const usd = /\$|USD/i.test(a); const lbp = /LBP|L\.L|ل\.ل/i.test(a);
-      let n = a.replace(/[^\d,.\-]/g, ''); if (/,\d{1,2}$/.test(n)) n = n.replace(/\./g, '').replace(',', '.'); else n = n.replace(/,/g, '');
+      const a = f[1];
+      const cur = /\bUSD\b|\$/i.test(a) ? 'USD' : /\bGBP\b|£/i.test(a) ? 'GBP' : /\bCHF\b/i.test(a) ? 'CHF' : /\bAED\b/i.test(a) ? 'AED' : /\bPLN\b|zł/i.test(a) ? 'PLN' : /\bCAD\b|C\$/i.test(a) ? 'CAD' : /LBP|L\.L|ل\.ل/i.test(a) ? 'LBP' : 'EUR';
+      let n = a.replace(/[^\d,.\-]/g, ''); if (/,[0-9]{1,2}$/.test(n)) n = n.replace(/\./g, '').replace(',', '.'); else n = n.replace(/,/g, '');
       let v = Math.abs(parseFloat(n)); if (!(v > 0)) return;
       let note = '';
-      if (usd) { const r = fxAt(date); if (r) { note = `$${v.toFixed(2)} at $1 = €${r.toFixed(3)}`; v = v * r; } else note = `$${v.toFixed(2)}, no dollar rate yet`; }
-      if (lbp) return; // Lebanese pounds: add these by hand in euros
+      if (cur !== 'EUR') { const r = fxAt(date, cur); if (!r) { missingFx++; return; } note = `${moneyNative(v, cur)} at 1 ${cur} = €${r.toFixed(6)}`; v *= r; }
       out.push({ id: 'ap' + hash8(line), date, amt: -C.r2(v), merchant: (f[2] || '').trim(), card: (f[3] || '').trim(), note });
     });
-    return out;
+    out.missingFx = missingFx; return out;
   }
   function apImport(text) {
-    const rows = apParse(text); const cfg = S.cfg; const seen = new Set(cfg.apSeen || []); const from = D.now.r.from;
+    const rows = apParse(text); const missingFx = rows.missingFx || 0; const cfg = S.cfg; const seen = new Set(cfg.apSeen || []); const from = D.now.r.from;
     let added = 0, had = 0, old = 0;
     rows.forEach((x) => {
       if (seen.has(x.id) || (S.live || {})[x.id]) { had++; return; }
@@ -179,7 +185,7 @@
     });
     cfg.apSeen = [...seen].slice(-1500); cfg.apLast = { at: new Date().toISOString(), n: rows.length }; persist('model'); changed();
     const todo = Object.values(S.live).filter((e) => e.src === 'applepay' && e.cat === 'To classify' && e.date >= from).length;
-    toast(rows.length ? `${added} new payment${added === 1 ? '' : 's'} added${had ? ` · ${had} already in` : ''}${old ? ` · ${old} from before this month skipped` : ''}${todo ? ` · ${todo} to classify` : ''}` : 'No payments found in that file. Check the line format in “Add from your iPhone”.');
+    toast(rows.length ? `${added} new payment${added === 1 ? '' : 's'} added${had ? ` · ${had} already in` : ''}${old ? ` · ${old} from before this month skipped` : ''}${missingFx ? ` · ${missingFx} foreign-currency lines skipped (no dated FX rate)` : ''}${todo ? ` · ${todo} to classify` : ''}` : missingFx ? `${missingFx} foreign-currency lines skipped: add dated FX rates first` : 'No payments found in that file. Check the line format in “Add from your iPhone”.');
   }
   function apBtn() {
     const l = S.cfg.apLast;

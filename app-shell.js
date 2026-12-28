@@ -57,7 +57,7 @@
   // ---------- persistence: every read and write goes through Store (storage.js); the pages only see S ----------
   // keys: model, rules, overrides, snapshots, tax, model-backup-2026-11b, stmts/<id>, live/<id> (see README)
   let sync = 'starting'; const dirty = {}, writing = {}, timers = {};
-  const APP_VERSION = '11.10'; // shown under the menu, so you can see which version the iPad runs
+  const APP_VERSION = '11.16'; // shown under the menu, so you can see which version the iPad runs
   const ONLINE = () => Store.backend !== 'local';
   function saveLocal() { /* each change is written by persist, writeStmt or writeLive */ }
   function setSync(x) { const prev = sync; sync = x; ['sync', 'sync-side'].forEach((id) => { const el = document.getElementById(id); if (el) el.outerHTML = syncPill(id === 'sync-side'); }); if (x !== prev && x === 'error') toast('Last save failed'); }
@@ -142,25 +142,48 @@
   const isFlexCat = (c) => FLEX.includes(c) || VIA.includes(c) || c === 'To classify';
   // split live entries: covered by statement lines (or by a closed month) versus still standing in for the open month
   function liveSplit(txs0, isDone, sgTo) {
-    const cutoff = S.cfg.cutoff; const open = [], covered = [], inject = []; const used = new Set(); let flagDirty = false;
-    const byM = {}; txs0.forEach((t) => { (byM[t.month] = byM[t.month] || []).push(t); });
-    Object.values(S.live || {}).sort((a, b) => a.date.localeCompare(b.date)).forEach((e) => {
+    const cutoff = S.cfg.cutoff, open = [], covered = [], inject = [], ambiguous = [], unmatched = [];
+    const manual = Object.values(S.live || {}).filter(e => !e.hand).sort((a, b) => a.date.localeCompare(b.date));
+    const accountMatches = (t, e) => {
+      const a = liveAcct(e), b = String(t.acct || '');
+      return a === 'SG' ? b.startsWith('SG') : b === a;
+    };
+    const candidates = new Map(), candidateCounts = new Map();
+    manual.forEach(e => {
+      const xs = txs0.filter(t => accountMatches(t, e) && (t.currency || 'EUR') === (e.currency || 'EUR') && Math.sign(t.amt) === Math.sign(e.amt) && Math.round(t.amt * 100) === Math.round(e.amt * 100) && Math.abs(daysBetween(t.date, e.date)) <= 5);
+      candidates.set(e.id, xs); xs.forEach(t => candidateCounts.set(t.id, (candidateCounts.get(t.id) || 0) + 1));
+    });
+    let flagDirty = false;
+    Object.values(S.live || {}).sort((a, b) => a.date.localeCompare(b.date)).forEach(e => {
       const mk = C.budgetMonth(e.date, cutoff);
-      // entries on an account you keep by hand (cash in hand): never replaced by a statement. Spending and income count in the month; moves between your accounts only move balances.
-      if (e.hand) { const ha = S.cfg.accounts.find((a) => a.key === e.acct); const cat = liveCat(e); if (!ha || cat === 'Between my accounts') return; if (e.amt < 0) open.push(e);
-        inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.name || ha.name).toUpperCase(), det: [], amt: e.amt, cat, acct: e.acct, live: true, hand: true, src: e.src }); return; }
-      const acct = liveAcct(e);
-      let cov = isDone(mk);
-      // a one-off windfall you added keeps its flag when the statement line shows up
-      if (e.oneoff) { const m1 = (byM[mk] || []).find((t) => !used.has(t.id) && Math.abs(t.amt - e.amt) < 0.011 && Math.abs(daysBetween(t.date, e.date)) <= 5); if (m1 && !(S.overrides.oneoff || {})[m1.id]) { S.overrides.oneoff = S.overrides.oneoff || {}; S.overrides.oneoff[m1.id] = true; flagDirty = true; } }
-      if (!cov) { const m = (byM[mk] || []).find((t) => !used.has(t.id) && Math.abs(t.amt - e.amt) < 0.011 && Math.abs(daysBetween(t.date, e.date)) <= 5); if (m) { used.add(m.id); cov = true; } }
-      if (!cov && acct === 'SG' && sgTo && e.date <= sgTo) cov = true;
-      if (cov) { covered.push(e); return; }
+      if (e.hand) {
+        const ha = S.cfg.accounts.find(a => a.key === e.acct), category = liveCat(e);
+        if (!ha) return;
+        if (category !== 'Between my accounts' && e.amt < 0) open.push(e);
+        // Keep cash-account transfers in the canonical ledger even though they are not spending lines.
+        inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.name || ha.name).toUpperCase(), det: [], amt: e.amt, cat: category, acct: e.acct, live: true, hand: true, src: e.src, pair: e.pair, kind: e.kind, from: e.from, to: e.to, currency: e.currency || 'EUR' });
+        return;
+      }
+      const xs = candidates.get(e.id) || [];
+      const unique = xs.length === 1 && candidateCounts.get(xs[0].id) === 1;
+      if (unique) {
+        const t = xs[0]; t._sourceLinks = (t._sourceLinks || []).concat([{ type: e.src === 'applepay' ? 'apple_pay' : 'manual', transactionId: e.id }]);
+        t._reconciliation = 'matched';
+        if (e.oneoff && !(S.overrides.oneoff || {})[t.id]) { S.overrides.oneoff = S.overrides.oneoff || {}; S.overrides.oneoff[t.id] = true; flagDirty = true; }
+      } else if (xs.length) {
+        ambiguous.push({ id: e.id, date: e.date, amount: e.amt, account: liveAcct(e), description: e.merchant || e.card || 'Manual entry', category: liveCat(e), currency: e.currency || 'EUR', sourceType: e.src === 'applepay' ? 'apple_pay' : 'manual', candidateIds: xs.map(t => t.id) });
+      } else {
+        unmatched.push({ id: e.id, date: e.date, amount: e.amt, account: liveAcct(e), description: e.merchant || e.card || 'Manual entry', category: liveCat(e), currency: e.currency || 'EUR', sourceType: e.src === 'applepay' ? 'apple_pay' : 'manual' });
+      }
+      const closed = isDone(mk);
+      if (unique || closed) { covered.push(e); return; }
+      if (xs.length) return; // do not silently double-count an unresolved manual/statement collision
+      if (liveAcct(e) === 'SG' && sgTo && e.date <= sgTo) { covered.push(e); return; }
       open.push(e);
-      inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.card || 'Apple Pay').toUpperCase(), det: [], amt: e.amt, cat: liveCat(e), acct, live: true, src: e.src });
+      inject.push({ id: e.id, date: e.date, vdate: e.date, month: mk, desc: (e.merchant || e.card || 'Apple Pay').toUpperCase(), det: [], amt: e.amt, cat: liveCat(e), acct: liveAcct(e), live: true, src: e.src, currency: e.currency || 'EUR' });
     });
     if (flagDirty) persist('overrides');
-    return { open, covered, inject };
+    return { open, covered, inject, ambiguous, unmatched };
   }
   function derive() {
     if (typeof refreshRows === 'function') refreshRows();
@@ -184,7 +207,13 @@
     const atm = cfg.atm && cfg.atm.to && cfg.accounts.some((a) => a.key === cfg.atm.to) ? cfg.atm : null; const ATM_RE = /RETRAIT\s+(DAB|AU DISTRIBUTEUR|ESPECES)|CASH WITHDRAWAL|\bATM\b/i;
     const isAtm = (t) => !!atm && t.amt < 0 && String(t.acct).startsWith('SG') && t.date >= (atm.from || '') && !(S.overrides.map || {})[t.id] && ATM_RE.test(`${t.desc} ${(t.det || []).join(' ')}`);
     const txs1 = txs0.map((t) => (isAtm(t) ? { ...t, cat: 'Between my accounts', toOwn: atm.to, atm: true } : TOPUP[t.cat] && t.amt < 0 && itemM[t.month] && itemM[t.month].has(TOPUP[t.cat]) ? (arrived(t) ? { ...t, cat: 'Between my accounts', topup: t.cat } : { ...t, unmatched: TOPUP[t.cat] }) : ownTo(t) ? { ...t, toOwn: ownTo(t) } : t)).concat(live.inject);
-    const txs = typeof pairMoveTxs === 'function' ? pairMoveTxs(txs1) : txs1; // a typed move meets its statement line
+    // Savings-account statement legs are included in the canonical ledger and transfer matcher,
+    // but stay out of the existing P&L projection (the SG current-account side already represents them there).
+    const savingsLegs = Object.values(S.stmts || {}).filter(st => st.role === 'savings').flatMap(st => (st.tx || []).map(t => ({ ...t,
+      acct: t.acct || st.account, cat: C.categorise(t, S.rules.list, S.overrides.map), month: C.budgetMonth(t.date, cfg.cutoff), _nonReportable: true })));
+    const paired = window.LedgerEntries ? window.LedgerEntries.pairTransactions(txs1.concat(savingsLegs), S) : { transactions: txs1, paired: 0 };
+    const unified = window.LedgerEntries ? window.LedgerEntries.build(S, paired.transactions, live) : { entries: [], transactions: txs1, stats: {} };
+    const txs = unified.transactions; // all report pages consume the canonical ledger's legacy-compatible projection
     const keys = [...new Set(txs.map((t) => t.month))].sort();
     const complete = keys.filter(isDone);
     const refs = M.salaryRefs(txs, keys);
@@ -205,7 +234,7 @@
     // net pay and bonus follow from the gross figures
     const payC = cfg.pay ? M.payCalc(cfg.pay) : null;
     if (payC) cfg.netPay = payC.net;
-    D = { live, payC, today, txs, keys, complete, sgTo, pl, refs, lastKey, rr, bal, tiers, nw, spend, spendT, start, snaps, bonusLTM, paul, history: C.savingsHistory(S, txs) };
+    D = { live, payC, today, txs, keys, complete, sgTo, pl, refs, lastKey, rr, bal, tiers, nw, spend, spendT, start, snaps, bonusLTM, paul, history: C.savingsHistory(S, txs), entries: unified.entries, entryStats: { ...unified.stats, transferPairs: paired.paired, transferUnresolved: paired.unresolved || [] } };
     D.close = closeInfo();
     D.now = nowInfo();
     autoSnap();
