@@ -25,7 +25,7 @@
   function acctList() { const d = incomeDests(); return d.cur.map(([v, n]) => ({ v, n, g: v.startsWith('hand:') ? 'Cash in hand' : 'Bank' })).concat(d.sav.map(([v, n]) => ({ v, n, g: 'Savings and investments' }))); }
   const acctName = (v) => (v === 'out' ? 'Outside' : ((acctList().find((x) => x.v === v) || {}).n || v));
   const isIn = (v) => String(v).startsWith('in:'), isHandV = (v) => String(v).startsWith('hand:'), isBank = (v) => String(v).startsWith('live:');
-  function toChoices(from) { const A = acctList(); if (from === 'out') return A; if (isIn(from)) return []; return A.filter((x) => x.v !== from && !isIn(x.v) && !(isBank(from) && isBank(x.v))); }
+  function toChoices(from) { const A = acctList(); return from === 'out' ? A : A.filter((x) => x.v !== from); }
   function efState() {
     const A = acctList(); const ef = ui.ef || (ui.ef = { from: (A.find((x) => isBank(x.v)) || A[0] || { v: 'out' }).v, to: 'out', cat: '', counts: 'income' });
     if (ef.from !== 'out' && !A.some((x) => x.v === ef.from)) ef.from = 'out';
@@ -80,6 +80,7 @@
   // one entry from the sheet. spec.amt is signed: money in positive, money out negative.
   async function saveEntry(spec) {
     const { mode, amt, date, name } = spec; const at = Date.now();
+    if (mode === 'xfer') { const e = { id: newId('l'), date, amt, from: spec.from, to: spec.to, cat: 'Between my accounts', merchant: 'Move', name, src: 'app', at, _q: true, xfer: true, hand: true }; await putLive(e); return e.id; }
     if (mode === 'spend') {
       const e = { id: newId('l'), date, amt, cat: spec.cat || 'Other spending', merchant: name, src: 'app', at, _q: true };
       if (spec.from && handAccts().some((a) => a.key === spec.from)) { e.hand = true; e.acct = spec.from; e.kind = 'spend'; } else if (String(spec.from).startsWith('card:')) e.card = spec.from.slice(5);
@@ -105,6 +106,7 @@
   }
   const codeOf = (v) => (isHandV(v) ? v.slice(5) : BANK_CARD[v] || '');
   const valOfKey = (key) => { if (!key) return 'out'; if (acct(key) && acct(key).hand) return 'hand:' + key; const m = { sg: 'live:SG', rev: 'live:REV', tr: 'live:TR' }[key]; return m || 'in:' + key; };
+  const keyOfV = (v) => ({ 'live:SG': 'sg', 'live:REV': 'rev', 'live:TR': 'tr' }[v] || v.replace(/^(hand|in):/, ''));
   async function submitEntry() {
     const g = (id) => (document.getElementById(id) || {}).value; const pre = ui.pre; const t = todayISO(); const ef = efState(); const k = efKind(ef);
     const a = num(g('e-amt')); if (isNaN(a) || a === 0) return toast('Type an amount');
@@ -114,10 +116,7 @@
     else if (k === 'income') spec = { mode: 'income', amt: sg * abs, cat: ef.cat || incCats()[0] || 'Other income & refunds', name, date, dest: ef.to, win: ef.counts === 'oneoff' };
     else if (k === 'none') spec = { mode: 'balance', amt: sg * abs, name, date, dest: ef.to, cp: '' };
     else if (k === 'takeout') spec = { mode: 'balance', amt: -sg * abs, name, date, dest: ef.from, cp: '' };
-    else { let f = ef.from, to = ef.to; if (sg < 0) [f, to] = [to, f];
-      if (isHandV(f) && isHandV(to)) spec = { mode: 'balance', amt: abs, name, date, dest: to, cp: f.slice(5) };
-      else if (isHandV(to)) spec = { mode: 'move1', amt: abs, name, date, hkey: to.slice(5), bank: BANK_KEY[f] };
-      else spec = { mode: 'move1', amt: -abs, name, date, hkey: f.slice(5), bank: BANK_KEY[to] }; }
+    else { let f = ef.from, to = ef.to; if (sg < 0) [f, to] = [to, f]; spec = { mode: 'xfer', amt: abs, name, date, from: keyOfV(f), to: keyOfV(to) }; }
     if (spec.mode === 'spend' && !spec.cat) { const guess = spec.name ? C.categorise({ id: 'q', desc: spec.name.toUpperCase(), det: [], amt: spec.amt, acct: 'LIVE' }, S.rules.list, {}) : null; spec.cat = guess && guess !== 'To classify' && C.catGroup(guess) !== 'in' ? guess : 'Other spending'; }
     if (pre && pre.edit) await removeEntry(pre.edit);
     await saveEntry(spec); const editing = !!(pre && pre.edit); ui.pre = null; if (editing) ui.ef = null; changed();
@@ -133,8 +132,10 @@
       else { ef = { from: 'out', to: v, cat: p.cat || '', counts: p.oneoff ? 'oneoff' : 'income' }; pre = { amt: p.amt }; }
       pre = { ...pre, name: p.name, date: p.date, edit: { t: 'pi', id } }; }
     else { let e = S.live[id]; if (!e) return; if (e.pair && e.amt < 0) e = Object.values(S.live).find((x) => x.pair === e.pair && x.amt > 0) || e;
+      if (e.xfer) { ef = { from: valOfKey(e.from), to: valOfKey(e.to), cat: '', counts: 'income' }; pre = { amt: e.amt }; }
       const cat = liveCat(e); const av = e.hand ? 'hand:' + e.acct : 'live:' + liveAcct(e);
-      if (e.hand && e.kind === 'move') { const h = 'hand:' + e.acct; if (e.pair || e.amt > 0) ef = { from: valOfKey(e.from), to: h, cat: '', counts: 'income' }; else ef = { from: h, to: valOfKey(e.to), cat: '', counts: 'income' }; pre = { amt: Math.abs(e.amt) }; }
+      if (e.xfer) { /* set above */ }
+      else if (e.hand && e.kind === 'move') { const h = 'hand:' + e.acct; if (e.pair || e.amt > 0) ef = { from: valOfKey(e.from), to: h, cat: '', counts: 'income' }; else ef = { from: h, to: valOfKey(e.to), cat: '', counts: 'income' }; pre = { amt: Math.abs(e.amt) }; }
       else if (e.hand && e.kind === 'adjust') { ef = { from: 'out', to: av, cat: '', counts: 'none' }; pre = { amt: e.amt }; }
       else if (C.catGroup(cat) === 'in') { ef = { from: 'out', to: av, cat, counts: e.oneoff || (S.overrides.oneoff || {})[e.id] ? 'oneoff' : 'income' }; pre = { amt: e.amt }; }
       else if (e.amt < 0) { ef = { from: av, to: 'out', cat, counts: 'income' }; pre = { amt: Math.abs(e.amt) }; }
@@ -205,6 +206,7 @@
     const b = ev.target.closest && ev.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act, v = b.dataset.v;
     if (act === 'e-count') { ev.stopImmediatePropagation(); keepTyped(); efState().counts = v; render(); return; }
     if (act === 'entry-edit') { ev.stopImmediatePropagation(); openEdit('live', v); return; }
+    if (act === 'xf-edit') { ev.stopImmediatePropagation(); openEdit('live', v); return; }
     if (act === 'pi-edit') { ev.stopImmediatePropagation(); openEdit('pi', v); return; }
     if (act === 'sheet-close') { if (ui.pre && ui.pre.edit) ui.ef = null; ui.pre = null; }
   }, true);

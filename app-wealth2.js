@@ -3,11 +3,11 @@
   // Actual columns come from the balances typed at each cycle close; F columns are fcRun(), the same figures as the Forecast tab on Over time.
   const WG = [['cash', 'Current accounts'], ['la', 'Livret A'], ['ld', 'LDDS'], ['pea', 'PEA'], ['other', 'Other investments'], ['pee', 'PEE'], ['pc', 'PERCOL'], ['dep', 'Rent deposit']].map(([k, l]) => [k, l, FC_GRP.find((g) => g[2].includes(k))[0]]);
   const WLQ = FC_GRP.map(([k, l]) => [k, l]);
-  const wGroupOf = (a) => { const p = M.accountProfile(a); return p.includeInNetWorth ? (WG.some(([k]) => k === p.group) ? p.group : 'dep') : null; };
+  const wGroupOf = (a) => (a.tier === 'receivable' ? null : a.tier === 'cash' ? 'cash' : WG.some(([k]) => k === a.key) ? a.key : 'dep');
   // balances by group: from a snapshot point, or today's typed balances
-  const wStKey = (st) => M.statementAccountKey(st);
+  const wStKey = (st) => st.acctKey || ({ REV: 'rev', TR: 'tr' })[st.account] || (String(st.account).startsWith('SG') && st.role !== 'savings' ? 'sg' : null);
   function wLaAt(end) {
-    const an = []; Object.values(S.stmts || {}).filter((x) => wStKey(x) === 'la').forEach((x) => { if (x.closing != null) an.push([x.to, +x.closing]); (x.checkpoints || []).forEach((c) => an.push([c.date, +c.bal])); });
+    const an = []; Object.values(S.stmts || {}).filter((x) => x.acctKey === 'la').forEach((x) => { if (x.closing != null) an.push([x.to, +x.closing]); (x.checkpoints || []).forEach((c) => an.push([c.date, +c.bal])); });
     Object.entries((S.snapshots || {}).auto || {}).forEach(([d, v]) => { if (v && v.la != null) an.push([d, +v.la]); }); Object.entries((S.snapshots || {}).points || {}).forEach(([d, v]) => { if (v && v.la != null) an.push([d, +v.la]); });
     const ex = an.find((a) => a[0] === end); if (ex) return ex[1]; const before = an.filter((a) => a[0] < end).sort((p, q) => p[0].localeCompare(q[0])).pop(); if (!before) return null;
     return C.r2(before[1] + C.sum(D.txs.filter((t) => t.cat === 'Livret A' && t.date > before[0] && t.date <= end), (t) => -t.amt));
@@ -19,7 +19,7 @@
   function wStmtAt(a, end) {
     const own = Object.values(S.stmts || {}).filter((x) => wStKey(x) === a.key && x.closing != null && x.from <= end); if (!own.length) return null;
     const st = own.sort((p, q) => q.to.localeCompare(p.to))[0];
-    if (st.to >= end) { const rolled = M.rollBalance({ balance: +st.closing, date: st.to }, end, st.tx || []); const after = rolled ? rolled.lineCount : 0; return { v: rolled ? rolled.balance : +st.closing, how: `statement to ${fmtDate(st.to)}${after ? `, less ${after} line${after > 1 ? 's' : ''} after ${fmtDate(end)}` : ''}`, st: true }; }
+    if (st.to >= end) { const after = (st.tx || []).filter((t) => t.date > end); return { v: C.r2(st.closing - C.sum(after, (t) => +t.amt || 0)), how: `statement to ${fmtDate(st.to)}${after.length ? `, less ${after.length} line${after.length > 1 ? 's' : ''} after ${fmtDate(end)}` : ''}`, st: true }; }
     // the file stops before the day: carry it forward only when nothing can be missing in between (a weekend, or a later file of the account that reaches the day)
     const reach = C.covers(st.to, end) || Object.values(S.stmts || {}).some((x) => wStKey(x) === a.key && x.from <= C.dayAdd(st.to, 1) && x.to >= end);
     if (!reach) return null;
@@ -36,32 +36,46 @@
     if (key === 'pea') v -= C.sum(D.txs.filter((t) => t.cat === 'PEA & investments' && inR(t.date)), (t) => +t.amt || 0);
     if (key === 'pee' || key === 'pc') D.txs.filter((t) => t.cat === 'Epsor (PEE / PERCOL)' && t.amt < 0 && inR(t.date)).forEach((t) => { if ((/PERCOL|PER COL/i.test(`${t.desc} ${(t.det || []).join(' ')}`) ? 'pc' : 'pee') === key) v -= t.amt; });
     Object.values((S.overrides || {}).paidIn || {}).forEach((e) => { if (e.to === key && inE(e)) v += +e.amt || 0; });
-    return C.r2(v);
+    return C.r2(v + wX(key, from, to));
   }
   // a typed figure carried to a later day: plus what moved in or out of the account since it was typed
   function wCarry(a, v, d, to) {
-    const book = M.accountProfile(a).balanceMethod === 'statement';
+    const book = a.tier === 'cash' || a.key === 'la' || a.key === 'ld';
     if (!d || d > to) return { v, add: 0 };
     const add = book ? wMoves(a, d, to).v : wFlowIn(a.key, d, to, { fromT: ptT(d) }); return { v: C.r2(v + add), add };
   }
+  // a cash account with no statements is kept by hand. Behaviour follows the type you choose, not the account's name.
+  function wKinds() {
+    S.cfg.accounts.forEach((a) => {
+      const files = Object.values(S.stmts || {}).some((x) => wStKey(x) === a.key);
+      if (a.tier === 'cash' && !files && !a.hand) { a.hand = true; a.handAuto = true; } else if (a.handAuto && (a.tier !== 'cash' || files)) { delete a.hand; delete a.handAuto; }
+      ACC.account(a); a.kind = { cash: 'cash', savings: 'savings', invest: 'investment', locked: 'locked', receivable: 'owed' }[a.tier] || 'other';
+      a.method = ['invest', 'locked'].includes(a.tier) ? 'value' : a.hand ? 'manual' : 'statement';
+    });
+  }
+  // manual account: latest typed balance, plus everything dated after it
+  function wHand(a, end) {
+    const pts = (S.snapshots && S.snapshots.points) || {}; const at = {};
+    Object.keys(pts).forEach((d) => { if (ptHas(pts[d], a.key)) at[d] = +pts[d][a.key]; });
+    if (a.asOf) at[a.asOf] = +a.balance || 0;
+    const days = Object.keys(at).sort(); const flow = (x, y) => wMoves(a, x, y).v + C.sum(Object.values(S.overrides.paidIn || {}).filter((p) => p.to === a.key && p.date > x && p.date <= y), (p) => +p.amt || 0);
+    // a balance typed up to a week after the day, when no earlier one is newer than a week before it, counts back to that day
+    const before = days.filter((d) => d <= end).pop(), late = days.find((d) => d > end && d <= C.dayAdd(end, W_LATE));
+    if (late && (!before || before < C.dayAdd(end, -W_LATE))) return { v: C.r2(at[late] - flow(end, late)), how: 'typed ' + fmtDate(late) };
+    if (!before) return null;
+    return { v: C.r2(at[before] + flow(before, end)), d: end, how: 'typed ' + fmtDate(before) + ' + entries since' };
+  }
+  const wBalNow = (a) => { const h = a.hand && wHand(a, todayISO()); return h ? h.v : +a.balance || 0; };
   function wSrcAt(a, end, k) {
-    const book = M.accountProfile(a).balanceMethod === 'statement';
+    if (a.hand) { const h = wHand(a, end); if (h) return h; }
+    const book = a.tier === 'cash' || a.key === 'la' || a.key === 'ld';
     if (book) { const x = wStmtAt(a, end); if (x) return x; if (a.key === 'la') { const v = wLaAt(end); if (v != null) return { v, how: 'Livret A: last known balance plus the transfers since' }; } }
     const pts = (S.snapshots && S.snapshots.points) || {}; const R = C.monthRange(k, S.cfg.cutoff);
     // a market value is typed when you close, a few days after the cycle end: one typed up to a week after the end counts for it, less what was paid in between
     if (!book && end === R.to) { const late = Object.keys(pts).filter((x) => x > end && x <= C.dayAdd(end, W_LATE) && ptHas(pts[x], a.key)).sort().pop();
       if (late) { const back = wFlowIn(a.key, end, late, { toT: ptT(late) }); return { v: C.r2(+pts[late][a.key] - back), how: 'value typed ' + fmtDate(late) + (Math.abs(back) >= 0.005 ? `, less ${rcN(back)} paid in after ${fmtDate(end)}` : '') }; } }
     const d = Object.keys(pts).filter((x) => x > R.from && x <= end && ptHas(pts[x], a.key)).sort().pop();
-    // Dated manual balance records are historical anchors, not merely an audit log.
-    // If a snapshot exists on the same date, the latest manual record takes precedence.
-    const anchor = (S.cfg.balanceAnchors || []).filter((x) => x.accountId === a.key && x.date <= end)
-      .sort((x, y) => x.date.localeCompare(y.date) || String(x.createdAt || '').localeCompare(String(y.createdAt || ''))).pop();
-    if (anchor && (!d || anchor.date >= d)) {
-      const cur = anchor.currency || 'EUR'; const rate = cur === 'EUR' ? 1 : (+anchor.fxRate || fxRate(cur, anchor.date));
-      if (rate) { const base = C.r2(+anchor.balance * rate); const cr = wCarry(a, base, anchor.date, end);
-        return { v: cr.v, how: 'manual balance ' + fmtDate(anchor.date) + (Math.abs(cr.add) >= 0.005 ? ' + ' + rcN(cr.add) + ' paid in since' : '') + (cur !== 'EUR' ? `, ${cur} at its dated FX rate` : '') }; }
-    }
-    if (d) { const cr = wCarry(a, +pts[d][a.key], d, end); return { v: cr.v, how: 'check-in ' + fmtDate(d) + (Math.abs(cr.add) >= 0.005 ? ` + ${rcN(cr.add)} paid in since` : '') + (isForeign(a) ? `, ${currencyOf(a)} at that day’s dated rate` : '') }; }
+    if (d) { const cr = wCarry(a, +pts[d][a.key], d, end); return { v: cr.v, how: 'check-in ' + fmtDate(d) + (Math.abs(cr.add) >= 0.005 ? ` + ${rcN(cr.add)} paid in since` : '') + (isUsd(a) ? ', USD at that day\'s typed rate' : '') }; }
     const au = ((S.snapshots || {}).auto || {})[end]; if (au && au[a.key] != null) return { v: +au[a.key], how: 'balance recorded at the close' };
     if (a.past && k <= a.past.until) return { v: +a.past.bal || 0, how: 'past balance typed on the account' };
     // an account whose first file starts after the day, opening at about zero: it was not open yet
@@ -75,14 +89,15 @@
   const W_LIVE = { SG: 'sg', REV: 'rev', TR: 'tr' };
 
   function wNowSrc(a) {
-    const book = M.accountProfile(a).balanceMethod === 'statement';
+    if (a.hand) { const h = wHand(a, D.today); if (h) return h; }
+    const book = a.tier === 'cash' || a.key === 'la' || a.key === 'ld';
     const pk = C.addMonths(tmThis(), -1); const e0 = C.monthRange(pk, S.cfg.cutoff).to; const s0 = wSrcAt(a, e0, pk);
     // market-valued accounts during the cycle: the value at the last cycle end plus what was paid in since; no gain until the next cycle-end value
     if (!book) { if (s0.v == null) return { v: +a.balance || 0, d: a.asOf || null, how: 'value typed' }; const pin = wFlowIn(a.key, e0, D.today); return { v: C.r2(s0.v + pin), d: D.today, how: fmtDate(e0) + ' value' + (Math.abs(pin) >= 0.005 ? ' + paid in since' : '') }; }
     // current accounts, Livret A, LDDS: the balance at the last cycle end, plus the lines and the Apple Pay entries since; what you type is only a check
     if (s0.v == null) {
       // an account kept by hand with no balance at the last cycle end: what you typed, plus the entries added after that day
-      if (a.hand || (book && a.asOf)) { const mv = wMoves(a, a.asOf || '1970-01-01', D.today); return { v: C.r2((+a.balance || 0) + mv.v), d: D.today, how: 'balance ' + fmtDate(a.asOf) + (mv.n ? ` + ${mv.n} statement line${mv.n === 1 ? '' : 's'}` : '') }; }
+      if (a.hand) { const mv = wMoves(a, a.asOf || '1970-01-01', D.today); return { v: C.r2((+a.balance || 0) + mv.v), d: D.today, how: 'typed ' + fmtDate(a.asOf) + (mv.n ? ` + ${mv.n} entr${mv.n === 1 ? 'y' : 'ies'}` : '') }; }
       return { v: +a.balance || 0, d: a.asOf || null, how: 'typed (no balance at ' + fmtDate(e0) + ')' };
     }
     const f = wFlowAt(a, e0, s0.v, D.today); return { v: f.v, d: D.today, how: fmtDate(e0) + ' + ' + f.n + ' line' + (f.n === 1 ? '' : 's') + (f.live ? ` + ${f.live} Apple Pay` : '') };
@@ -100,7 +115,7 @@
   // the current cycle's check figures: what you typed for current accounts, Livret A and LDDS; the typed value carried with what was paid in since for the others
   function wTypedBal() {
     const o = {}; WG.forEach(([g]) => { o[g] = null; });
-    S.cfg.accounts.filter((a) => a.tier !== 'receivable').forEach((a) => { const g = wGroupOf(a); if (!g) return; const book = M.accountProfile(a).balanceMethod === 'statement'; if (!book) return; o[g] = (o[g] || 0) + (+a.balance || 0); });
+    S.cfg.accounts.filter((a) => a.tier !== 'receivable').forEach((a) => { const g = wGroupOf(a); if (!g) return; const book = a.tier === 'cash' || a.key === 'la' || a.key === 'ld'; if (!book) return; o[g] = (o[g] || 0) + (+a.balance || 0); });
     o.total = C.sum(WG, ([g]) => o[g] || 0); return o;
   }
 
@@ -123,6 +138,11 @@
   //  - current accounts, Livret A, LDDS: the difference stays open until you book it (interest, a missed line...) on the Reconcile card; booked amounts are kept in overrides.recon.
   // The first column (and an account seen for the first time) starts from its source balance. With no source, the rolled balance stands (marked estimated).
   const W_BOOK = ['cash', 'la', 'ld']; const W_TOL = 1;
+  // a new typed figure on a manual cash account is a correction of that account, not an unexplained gap
+  function wManualAdj(prevKey, key) {
+    const e0 = C.monthRange(prevKey, S.cfg.cutoff).to, e1 = C.monthRange(key, S.cfg.cutoff).to;
+    return C.r2(C.sum(S.cfg.accounts.filter((a) => a.hand && a.tier === 'cash'), (a) => (wSrcAt(a, e1, key).v || 0) - (wSrcAt(a, e0, prevKey).v || 0) - wMoves(a, e0, e1).v));
+  }
   function wActCols() {
     const th = tmThis(); const pts = (S.snapshots && S.snapshots.points) || {}; const cols = []; const book = (S.overrides && S.overrides.recon) || {};
     // every cycle that has ended shows as an actual column; one not yet closed on Update stays faded ("to close") until you close it
@@ -136,7 +156,7 @@
         if (!p || p.b[k] == null) { c.b[k] = sv; c.gain[k] = null; if (p && sv != null) c.roll[k] = null; return; }
         const roll = p.b[k] + c.paid[k]; c.roll[k] = roll; const d = sv == null ? null : sv - roll; c.diff[k] = d;
         if (!W_BOOK.includes(k)) { c.gain[k] = d == null ? 0 : d; if (d == null && Math.abs(roll) >= 0.5) c.estK[k] = true; }
-        else { const bv = bk[k] != null ? +bk[k] : 0; c.gain[k] = bv; c.open[k] = d == null ? null : Math.abs(d - bv) >= W_TOL ? d - bv : 0; }
+        else { const bv = (bk[k] != null ? +bk[k] : 0) + (k === 'cash' && c.kind === 'A' ? wManualAdj(p.key, c.key) : 0); c.gain[k] = bv; c.open[k] = d == null ? null : Math.abs(d - bv) >= W_TOL ? d - bv : 0; }
         c.b[k] = roll + c.gain[k];
         // the current cycle, for current accounts, Livret A and LDDS: each account's own lines and Apple Pay entries since the last cycle end (not the Month categories); what is left between the two shows as not reconciled
         if (c.kind === 'C' && W_BOOK.includes(k) && c.now && c.now[k] != null) { c.b[k] = c.now[k]; c.open[k] = C.r2(c.now[k] - roll - c.gain[k]); } });
@@ -156,7 +176,12 @@
   // entries you added on an account you keep by hand (spending, income, moves), after one day up to and including another
   const handLines = (key, from, to) => Object.values(S.live || {}).filter((e) => e.hand && e.acct === key && e.date > from && e.date <= to);
   // an account's own moves between two days: its statement lines; for a Livret A or LDDS with no statement of its own over the days, the SG transfers to and from it
+  const wX = (key, from, to) => ACC.delta(key, from, to, { live: S.live, stmts: S.stmts, keyOf: wStKey, txs: D && D.txs });
   function wMoves(a, from, to) {
+    const m = wMovesBase(a, from, to), x = wX(a.key, from, to);
+    return x ? { ...m, n: m.n + 1, v: C.r2(m.v + x), how: m.how + ' and typed transfers' } : m;
+  }
+  function wMovesBase(a, from, to) {
     const own = Object.values(S.stmts || {}).some((x) => wStKey(x) === a.key && x.from <= C.dayAdd(from, 1) && C.covers(x.to, to));
     const cat = { la: 'Livret A', ld: 'LDDS' }[a.key];
     if (cat && !own) { const ls = D.txs.filter((t) => t.cat === cat && String(t.acct).startsWith('SG') && t.date > from && t.date <= to); return { n: ls.length, v: -C.sum(ls, (t) => +t.amt || 0), how: 'SG transfers' }; }
@@ -175,7 +200,7 @@
     const tot = (f) => (R.some((r) => r[f] == null) ? null : C.r2(C.sum(R, (r) => r[f])));
     const t0 = R.some((r) => r.s0.v == null) ? null : C.r2(C.sum(R, (r) => r.s0.v)), t1 = R.some((r) => r.s1.v == null) ? null : C.r2(C.sum(R, (r) => r.s1.v)); const tg = tot('gap');
     const rest = tg == null ? null : C.r2(o - tg);
-    const rows = R.map((r) => `<tr><th scope="row" class="tm-l">${esc(r.a.name.replace(/\s*••\d+/, ''))}${isForeign(r.a) ? ` <span class="muted">${currencyOf(r.a)}</span>` : ''}</th><td class="num">${rcN(r.s0.v)}</td><td class="num">${rcN(r.mv.v)}<small class="muted"> ${r.mv.n}</small></td><td class="num">${rcN(r.exp)}</td><td class="num">${rcN(r.s1.v)}</td><td class="num ${r.gap != null && Math.abs(r.gap) >= 0.01 ? 'rc-bad-t' : ''}">${r.gap != null && Math.abs(r.gap) < 0.01 ? `<span class="rc-ok">${icon('check', 'sm')}</span>` : rcN(r.gap)}</td></tr>
+    const rows = R.map((r) => `<tr><th scope="row" class="tm-l">${esc(r.a.name.replace(/\s*••\d+/, ''))}${isUsd(r.a) ? ' <span class="muted">USD</span>' : ''}</th><td class="num">${rcN(r.s0.v)}</td><td class="num">${rcN(r.mv.v)}<small class="muted"> ${r.mv.n}</small></td><td class="num">${rcN(r.exp)}</td><td class="num">${rcN(r.s1.v)}</td><td class="num ${r.gap != null && Math.abs(r.gap) >= 0.01 ? 'rc-bad-t' : ''}">${r.gap != null && Math.abs(r.gap) < 0.01 ? `<span class="rc-ok">${icon('check', 'sm')}</span>` : rcN(r.gap)}</td></tr>
       <tr class="rc2-src"><td colspan="6">${esc(fmtDate(e0))}: ${esc(r.s0.how)} · ${esc(fmtDate(e1))}: ${esc(r.s1.how)} · ${r.mv.n} ${esc(r.mv.how)}</td></tr>`).join('');
     const why = rest != null && Math.abs(rest) >= 1 ? `<p class="sm rc-bad-t">${rcN(rest)} of the difference is in no account's lines: a line filed in the wrong category (a cost or a move to savings marked "Between my accounts"), or a check-in that moved the starting balance. Fix the category before booking.</p>` : '';
     return `<div class="rc2"><div class="rc2-h"><div><b>${esc(lab)} · ${esc(c.h)}</b><div class="muted sm">${esc(fmtDate(e0))} → ${esc(fmtDate(e1))} · rolled ${rcN(c.roll[k])} · statements ${rcN(c.s[k])}</div></div>

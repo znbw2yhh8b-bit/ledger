@@ -13,7 +13,6 @@
   function go(view) { const r = resolveView(view); if (r) ui.sect = r.sect; const to = r ? r.view : view; if (location.hash !== '#' + to) location.hash = to; else { ui.view = to; render(); } }
   document.addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act, v = b.dataset.v; const cfg = S.cfg;
-    if (act === 'fx-rate-del') { const [cur,date] = String(v || '').split('|'); const arr = cfg.fxRates && cfg.fxRates[cur]; if (arr) { cfg.fxRates[cur] = arr.filter(x => x.date !== date); if (!cfg.fxRates[cur].length) delete cfg.fxRates[cur]; usdSync(); persist('model'); changed(); toast('Exchange rate deleted'); } return; }
     if (act === 'q-mode') { ui.qmode = v; render(); return; }
     if (act === 'pi-del') { if (ui.armed !== v) { ui.armed = v; render(); return; } ui.armed = null; const pi = (S.overrides.paidIn || {}); const old = pi[v]; if (!old) return; delete pi[v]; persist('overrides'); changed(); toast('Income deleted', () => { S.overrides.paidIn = S.overrides.paidIn || {}; S.overrides.paidIn[old.id] = old; persist('overrides'); changed(); }); return; }
     if (act === 'q-cat') { ui.qcat = v; document.querySelectorAll('.q-cat').forEach((x) => { const on = x.dataset.v === v; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); return; }
@@ -116,13 +115,7 @@
     if (t.id === 'restore-in') { restore(t.files[0]); t.value = ''; return; }
     if (t.dataset.acc) {
       const a = cfg.accounts.find((x) => x.key === t.dataset.acc); if (!a) return; const f = t.dataset.f;
-      if (f === 'cur') {
-        const next = t.value;
-        if (next !== 'EUR') { const rate = fxRate(next); if (!rate) { toast(`Add an exchange rate for ${next} first`); render(); return; }
-          if (!isForeign(a) || a.cur !== next) a.balCur = C.r2((+a.balance || 0) / rate); a.cur = next; a.balanceFxRate = rate; usdSync();
-        } else { delete a.cur; delete a.balCur; delete a.fxAt; delete a.balanceFxRate; }
-        persist('model'); changed(); toast(next === 'EUR' ? `${a.name} is now kept in euros` : `${a.name} is now kept in ${next}`); return;
-      }
+      if (f === 'cur') { const fx = fxNow(); if (t.value === 'USD') { a.cur = 'USD'; a.balCur = fx ? C.r2((+a.balance || 0) / fx.r) : +a.balance || 0; usdSync(); fxDaily(); } else { delete a.cur; delete a.balCur; delete a.fxAt; } persist('model'); changed(); toast(t.value === 'USD' ? `${a.name} is now kept in dollars: type its balance in $` : `${a.name} is back in euros`); return; }
       if (f === 'opened') { if (t.value) a.opened = t.value; else delete a.opened; } else if (f === 'avail') { a.avail = t.value; if (t.value !== 'locked') delete a.unlock; } else if (f === 'unlock') { if (t.value) a.unlock = t.value; else delete a.unlock; } else if (f === 'name') a.name = t.value; else if (f === 'tier') { a.tier = t.value; if (a.tier !== 'cash') delete a.hand; } else if (f === 'hand') { if (t.checked) a.hand = true; else delete a.hand; if (S.cfg.atm && S.cfg.atm.to === a.key && !t.checked) S.cfg.atm = null; } else if (f === 'cap') a.cap = isNaN(v) || v <= 0 ? undefined : v; else if (!isNaN(v)) a[f] = v / 100;
       persist('model'); changed(); return;
     }
@@ -136,7 +129,7 @@
   });
   document.addEventListener('input', (ev) => {
     const x = ev.target;
-    if (x.dataset && x.dataset.xacct) { const val = num(x.value); const g = document.getElementById('gap-' + x.dataset.xacct); if (g) { if (isNaN(val)) { g.textContent = ''; g.className = 'gap sm'; } else { const d = val - +x.dataset.ledger; g.textContent = Math.abs(d) < 0.005 ? 'same' : x.dataset.cur && x.dataset.cur !== 'EUR' ? (d > 0 ? '+' : '−') + moneyNative(Math.abs(d), x.dataset.cur) : eurSigned(d); g.className = 'gap sm ' + (Math.abs(d) < 0.005 ? 'ok' : 'muted'); } } return; }
+    if (x.dataset && x.dataset.xacct) { const val = num(x.value); const g = document.getElementById('gap-' + x.dataset.xacct); if (g) { if (isNaN(val)) { g.textContent = ''; g.className = 'gap sm'; } else { const d = val - +x.dataset.ledger; g.textContent = Math.abs(d) < 0.005 ? 'same' : x.dataset.cur === 'USD' ? (d > 0 ? '+' : '−') + usdTxt(Math.abs(d)) : eurSigned(d); g.className = 'gap sm ' + (Math.abs(d) < 0.005 ? 'ok' : 'muted'); } } return; }
     if (x.id === 'q') { ui.q = x.value; clearTimeout(ui.qT); ui.qT = setTimeout(() => { const pos = x.selectionStart; render(); const q = document.getElementById('q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) { /* */ } } }, 250); }
   });
   document.addEventListener('submit', (ev) => {
@@ -151,40 +144,13 @@
       const to = addIncome({ amt: C.r2(a), dest: (document.getElementById('pi-to') || {}).value || ui.pito || incomeDestDefault(), cat: (document.getElementById('pi-cat') || {}).value || 'Other income & refunds', name: document.getElementById('pi-name').value.trim(), date: document.getElementById('pi-date').value || t });
       toast(`Added ${eur(C.r2(a), 2)} into ${to}`); ui.sheetOpen = false; render(); return;
     }
-    if (f.id === 'fx-rate-form') {
-      const cur = document.getElementById('fx-currency').value, date = document.getElementById('fx-date').value, rate = num(document.getElementById('fx-rate').value);
-      if (!FX_CURRENCIES.includes(cur) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > t || !(rate > 0)) return toast('Enter a valid currency, date and positive EUR-per-unit rate');
-      cfg.fxRates = cfg.fxRates || {}; cfg.fxRates[cur] = cfg.fxRates[cur] || []; const prev = cfg.fxRates[cur].find(x => x.date === date);
-      if (prev) { prev.rate = +rate.toFixed(8); prev.updatedAt = new Date().toISOString(); } else cfg.fxRates[cur].push({ date, rate: +rate.toFixed(8), source: 'manual', createdAt: new Date().toISOString() });
-      cfg.fxRates[cur].sort((a,b) => a.date.localeCompare(b.date)); usdSync(); persist('model'); changed(); toast(`${cur} rate saved: 1 ${cur} = ${frNum(rate, 6)} EUR`); return;
-    }
     if (f.id === 'xcheck') {
-      const dateEl = document.getElementById('xcheck-date'); const asOf = dateEl && dateEl.value || t;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || asOf > t) return toast('Choose a valid balance date, not in the future');
-      let n = 0; const typed = []; const missingFx = new Set(); cfg.balanceAnchors = Array.isArray(cfg.balanceAnchors) ? cfg.balanceAnchors : [];
-      f.querySelectorAll('[data-xacct]').forEach((el) => {
-        const val = num(el.value); if (isNaN(val)) return;
-        const a = acct(el.dataset.xacct); if (!a || M.accountProfile(a).balanceMethod === 'statement') return;
-        const datedRate = isForeign(a) ? fxRate(a.cur, asOf) : 1; if (isForeign(a) && !datedRate) { missingFx.add(a.cur); return; }
-        const prev = cfg.balanceAnchors.filter((x) => x.accountId === a.key && x.date === asOf).slice(-1)[0];
-        const id = 'ba' + uid8();
-        cfg.balanceAnchors.push({ id, accountId: a.key, date: asOf, balance: C.r2(val), currency: currencyOf(a), ...(isForeign(a) ? { fxRate: datedRate } : {}), source: 'manual', createdAt: new Date().toISOString(), ...(prev ? { supersedes: prev.id } : {}) });
-        // A historical record must not roll the account's current saved value backwards.
-        if (!a.asOf || asOf >= a.asOf) {
-          if (isForeign(a)) { a.balCur = C.r2(val); const rate = datedRate; if (rate) { a.balance = C.r2(val * (fxRate(a.cur) || rate)); a.balanceFxRate = rate; } } else a.balance = C.r2(val);
-          a.asOf = asOf;
-        }
-        typed.push(a.key); n++;
-      });
-      if (!n) return toast(missingFx.size ? `Add dated FX rates first: ${[...missingFx].join(', ')}` : 'Type at least one manual or valuation balance');
-      D = null; derive();
-      if (asOf === t) {
-        S.snapshots.points = S.snapshots.points || {}; const prev = S.snapshots.points[t] || {}; const pt = { nw: C.r2(D.nw) };
-        cfg.accounts.forEach((a) => { pt[a.key] = C.r2(+a.balance || 0); });
-        pt._typed = [...new Set((prev._typed || []).concat(typed))]; pt._t = Date.now(); S.snapshots.points[t] = pt;
-      }
-      ui.balSheet = false; persist('model'); if (asOf === t) persist('snapshots'); changed();
-      toast((asOf === t ? `Saved. Net worth ${eur(D.nw)} recorded for ${fmtDate(asOf)}.` : `${n} balance${n === 1 ? '' : 's'} recorded as of ${fmtDate(asOf)}.`) + (missingFx.size ? ` Skipped ${[...missingFx].join(', ')}: dated FX rate missing.` : '')); return;
+      let n = 0; const typed = []; f.querySelectorAll('[data-xacct]').forEach((el) => { const val = num(el.value); if (isNaN(val)) return; const a = acct(el.dataset.xacct); if (isUsd(a)) { a.balCur = val; a.balance = fxNow() ? C.r2(val * fxNow().r) : a.balance; } else a.balance = val; a.asOf = t; typed.push(a.key); n++; });
+      if (!n) return toast('Type at least one balance');
+      D = null; derive(); S.snapshots.points = S.snapshots.points || {}; const prev = S.snapshots.points[t] || {}; const pt = { nw: C.r2(D.nw) }; cfg.accounts.forEach((a) => { pt[a.key] = C.r2(+a.balance || 0); });
+      // which accounts you typed this day, and when (a payment added later the same day then counts after the value)
+      pt._typed = [...new Set((prev._typed || []).concat(typed))]; pt._t = Date.now(); S.snapshots.points[t] = pt;
+      ui.balSheet = false; persist('model'); persist('snapshots'); changed(); toast(`Saved. Net worth ${eur(D.nw)} recorded for ${fmtDate(t)}.`); return;
     }
     if (f.id === 'goal-form') {
       const name = document.getElementById('g-name').value.trim(), target = num(document.getElementById('g-target').value), key = document.getElementById('g-keys').value, by = document.getElementById('g-by').value;
@@ -193,9 +159,9 @@
     }
     if (f.id === 'acc-form') {
       const name = document.getElementById('a-name').value.trim(); const tier = document.getElementById('a-tier').value; const hand = tier === 'cash' && !!(document.getElementById('a-hand') || {}).checked; const bal = num(document.getElementById('a-bal').value);
-      if (!name) return; const key = 'a' + uid8(); const cur = document.getElementById('a-cur') && document.getElementById('a-cur').value || 'EUR'; const b0 = isNaN(bal) ? 0 : bal; const rate = cur === 'EUR' ? 1 : fxRate(cur); if (cur !== 'EUR' && !rate) return toast(`Add an exchange rate for ${cur} first`);
-      cfg.accounts.push({ key, name, tier, ...(hand ? { hand: true, past: { until: C.addMonths(tmThis(), -1), bal: 0 } } : {}), balance: C.r2(b0 * rate), asOf: t, ...(cur !== 'EUR' ? { cur, balCur: b0, balanceFxRate: rate } : {}), ...(tier === 'invest' ? { ret: 0.06, vol: 0.15 } : tier === 'savings' ? { ret: 0.017 } : tier === 'other' ? { ret: 0, vol: 0 } : {}) });
-      persist('model'); changed(); toast(cur !== 'EUR' ? `Account added in ${cur} (≈ ${eur(C.r2(b0 * rate))})` : 'Account added'); return;
+      if (!name) return; const key = 'a' + uid8(); const usd = document.getElementById('a-cur') && document.getElementById('a-cur').value === 'USD'; const b0 = isNaN(bal) ? 0 : bal;
+      cfg.accounts.push({ key, name, tier, ...(hand ? { hand: true, past: { until: C.addMonths(tmThis(), -1), bal: 0 } } : {}), balance: usd ? (fxNow() ? C.r2(b0 * fxNow().r) : b0) : b0, asOf: t, ...(usd ? { cur: 'USD', balCur: b0 } : {}), ...(tier === 'invest' ? { ret: 0.06, vol: 0.15 } : tier === 'savings' ? { ret: 0.017 } : tier === 'other' ? { ret: 0, vol: 0 } : {}) });
+      persist('model'); changed(); if (usd) fxDaily(); toast(usd ? `Account added in dollars${fxNow() ? ` (≈ ${eur(C.r2(b0 * fxNow().r))})` : ''}` : 'Account added'); return;
     }
   });
   // remember which cards are open: toggle does not bubble, so one captured listener; typing never fires it

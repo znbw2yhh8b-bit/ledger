@@ -20,7 +20,7 @@
   // starting balances: the Wealth page's rolled-forward, reconciled balances at the October close (wActCols); an account with none there takes today's balance
   function fcBal0() {
     const k = fcStartKey(); const col = typeof wActCols === 'function' ? wActCols().find((c) => c.key === k && c.kind === 'A') : null; const miss = [];
-    const b = M.balRows(S.cfg.accounts, (a) => a.balance); if (col) Object.keys(b).forEach((x) => { if (col.b[x] != null) b[x] = col.b[x]; else if (Math.abs(b[x]) >= 0.5) miss.push(x); }); else miss.push('all accounts');
+    const b = M.balRows(S.cfg.accounts, wBalNow); if (col) Object.keys(b).forEach((x) => { if (col.b[x] != null) b[x] = col.b[x]; else if (Math.abs(b[x]) >= 0.5) miss.push(x); }); else miss.push('all accounts');
     D.fcMiss = miss; return b;
   }
   const fcBalNow = () => M.balRows(S.cfg.accounts, (a) => a.balance); // today's balances, for goals
@@ -46,7 +46,9 @@
   }
   function fcRun() {
     if (D.fc) return D.fc; refreshRows(); const A = fcAssume();
-    const f = M.forecast({ inc: A.inc, costs: A.costL, order: A.order, accounts: S.cfg.accounts, bal0: fcBal0(), y1: fcY1(), frac: fcFrac(), rest: fcRest(A), infl: A.general && A.general.infl != null ? +A.general.infl : 0.02 });
+    // money an assumption sends to any cash account lands in the forecast's current-accounts row; your assumptions are not changed
+    const toCash = (l) => (S.cfg.accounts.some((a) => a.key === l.acct && a.tier === 'cash') ? { ...l, acct: 'cash' } : l);
+    const f = M.forecast({ inc: A.inc.map(toCash), costs: A.costL, order: A.order.map(toCash), accounts: S.cfg.accounts, bal0: fcBal0(), y1: fcY1(), frac: fcFrac(), rest: fcRest(A), infl: A.general && A.general.infl != null ? +A.general.infl : 0.02 });
     // the part year: named E (estimate), its closed cycles as actuals plus the cycles left as plan
     if (fcFrac() > 0.005 && f.years[0]) { const nA = fcCyclesIn(fcStartKey()); f.years[0].code = M.yearCode(f.years[0].y, 'E'); f.years[0].sub = nA + 'A + ' + (12 - nA) + 'F'; f.years[0].actKeys = D.complete.filter((k) => M.fyOf(k) === f.years[0].y && k <= fcStartKey()); }
     f.startKey = fcStartKey(); return (D.fc = f);
