@@ -4,7 +4,7 @@
   // cfg.atm:  { to: account key, from: 'YYYY-MM-DD' }  opt-in: SG ATM withdrawals from that day on are a move into that cash account, not spending
   // account.hand = true (cash accounts only): its balance moves with entries you add (S.live entries with hand: true, acct: key)
   //   entry kinds: spend | income | move (a pair of legs sharing `pair`, category 'Between my accounts'); spend and income count in the month, moves only move balances
-  const handAccts = () => (S.cfg.accounts || []).filter((a) => a.hand && a.tier === 'cash');
+  const handAccts = () => (S.cfg.accounts || []).filter((a) => a.hand);
   const acctNm = (a) => String(a.name || a.key).replace(/\s*••\d+/, '');
   const CARD_OF = { SG: 'SG', REV: 'Revolut', TR: 'Trade Republic' };
   const incCats = () => C.incomeCats().filter((c) => c !== 'Salary' && c !== 'Bonus');
@@ -13,7 +13,7 @@
   function incomeDests() {
     const cur = []; [['sg', 'SG'], ['rev', 'REV'], ['tr', 'TR']].forEach(([k, c]) => { const a = S.cfg.accounts.find((x) => x.key === k && x.tier === 'cash'); if (a) cur.push(['live:' + c, acctNm(a)]); });
     handAccts().forEach((a) => cur.push(['hand:' + a.key, acctNm(a)]));
-    return { cur, sav: PAID_TO_F().map(([k, l]) => ['in:' + k, l]) };
+    return { cur, sav: PAID_TO_F().filter(([k]) => !handAccts().some((a) => a.key === k)).map(([k, l]) => ['in:' + k, l]) };
   }
   const incomeDestDefault = () => { const d = incomeDests(); return (d.cur[0] || d.sav[0] || ['live:SG'])[0]; };
   // ---------- the entry sheet: one form, money going From somewhere To somewhere ----------
@@ -159,9 +159,9 @@
       <p class="sm muted">The bucket applies to spending categories only.</p></div></details></section>`;
   }
   function cashCardHtml() {
-    const cfg = S.cfg; const hand = handAccts(); const atm = cfg.atm && hand.some((a) => a.key === cfg.atm.to) ? cfg.atm : null;
+    const cfg = S.cfg; const hand = handAccts().filter((a) => a.tier === 'cash'); const atm = cfg.atm && hand.some((a) => a.key === cfg.atm.to) ? cfg.atm : null;
     return `<section class="card"><details data-k="cashhand"><summary><h2 class="inl">Cash in hand</h2><span class="muted sm">Accounts you keep by hand, and ATM withdrawals</span></summary><div class="mt">
-      <p class="sm muted">Tick “By hand” on a cash account above (or add one) to log what you spend, receive and move on it. Its balance then moves with your entries and the balance you type is only a check. Use + in the header: Spending and Income have a “Paid from” or “Received in” choice, and Move cash moves money between two of these accounts.</p>
+      <p class="sm muted">Set “Updated by” to Manual entries on an account above to log what you spend, receive and move on it. Its balance is your latest typed balance plus the entries after it. Use + in the header: Spending and Income have a “Paid from” or “Received in” choice, and Move cash moves money between two of these accounts.</p>
       ${hand.length ? `<div class="row wrap"><label class="ctl"><span class="ctl-l">ATM withdrawals from SG go to</span><select id="atm-to" class="sel"><option value="">Nowhere: they count as spending</option>${hand.map((a) => `<option value="${a.key}" ${atm && atm.to === a.key ? 'selected' : ''}>${esc(acctNm(a))}</option>`).join('')}</select></label>
         ${atm ? `<label class="ctl"><span class="ctl-l">From</span><input id="atm-from" class="inp" type="date" value="${esc(atm.from || '')}"></label>` : ''}</div>
       <p class="sm muted">${atm ? `SG withdrawals on or after ${esc(fmtDate(atm.from))} are a move into ${esc(acctNm(acct(atm.to)))}, not spending; you enter what you spend in cash. Earlier ones still count as spending.` : 'Off: an ATM withdrawal counts as spending (as before). Turn it on to count what you actually spend in cash instead, without counting it twice.'}</p>` : ''}

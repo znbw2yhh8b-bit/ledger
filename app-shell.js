@@ -57,7 +57,7 @@
   // ---------- persistence: every read and write goes through Store (storage.js); the pages only see S ----------
   // keys: model, rules, overrides, snapshots, tax, model-backup-2026-11b, stmts/<id>, live/<id> (see README)
   let sync = 'starting'; const dirty = {}, writing = {}, timers = {};
-  const APP_VERSION = '11.10'; // shown under the menu, so you can see which version the iPad runs
+  const APP_VERSION = '11.14'; // shown under the menu, so you can see which version the iPad runs
   const ONLINE = () => Store.backend !== 'local';
   function saveLocal() { /* each change is written by persist, writeStmt or writeLive */ }
   function setSync(x) { const prev = sync; sync = x; ['sync', 'sync-side'].forEach((id) => { const el = document.getElementById(id); if (el) el.outerHTML = syncPill(id === 'sync-side'); }); if (x !== prev && x === 'error') toast('Last save failed'); }

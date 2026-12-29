@@ -47,12 +47,16 @@
   // a cash account with no statements is kept by hand. Behaviour follows the type you choose, not the account's name.
   function wKinds() {
     S.cfg.accounts.forEach((a) => {
-      const files = Object.values(S.stmts || {}).some((x) => wStKey(x) === a.key);
-      if (a.tier === 'cash' && !files && !a.hand) { a.hand = true; a.handAuto = true; } else if (a.handAuto && (a.tier !== 'cash' || files)) { delete a.hand; delete a.handAuto; }
-      ACC.account(a); a.kind = { cash: 'cash', savings: 'savings', invest: 'investment', locked: 'locked', receivable: 'owed' }[a.tier] || 'other';
-      a.method = ['invest', 'locked'].includes(a.tier) ? 'value' : a.hand ? 'manual' : 'statement';
+      const files = acctHasFiles(a) || Object.values(S.stmts || {}).some((x) => wStKey(x) === a.key);
+      // "Updated by": your choice if you made one, otherwise worked out from the account
+      if (!a.methodSet) a.method = (a.hand && !a.handAuto) ? 'manual' : files ? 'statement' : a.tier === 'cash' ? 'manual' : 'value';
+      else if (files && a.method === 'value') a.method = 'statement';
+      if (a.method === 'manual') a.hand = true; else delete a.hand;
+      delete a.handAuto; ACC.account(a); a.kind = { cash: 'cash', savings: 'savings', invest: 'investment', locked: 'locked', receivable: 'owed' }[a.tier] || 'other';
     });
   }
+  // accounts whose balance comes from what you type (plus entries, when manual)
+  const wTyped = (a) => a.hand || (a.tier === 'cash' && a.method === 'value');
   // manual account: latest typed balance, plus everything dated after it
   function wHand(a, end) {
     const pts = (S.snapshots && S.snapshots.points) || {}; const at = {};
@@ -65,9 +69,9 @@
     if (!before) return null;
     return { v: C.r2(at[before] + flow(before, end)), d: end, how: 'typed ' + fmtDate(before) + ' + entries since' };
   }
-  const wBalNow = (a) => { const h = a.hand && wHand(a, todayISO()); return h ? h.v : +a.balance || 0; };
+  const wBalNow = (a) => { const h = wTyped(a) && wHand(a, todayISO()); return h ? h.v : +a.balance || 0; };
   function wSrcAt(a, end, k) {
-    if (a.hand) { const h = wHand(a, end); if (h) return h; }
+    if (wTyped(a)) { const h = wHand(a, end); if (h) return h; }
     const book = a.tier === 'cash' || a.key === 'la' || a.key === 'ld';
     if (book) { const x = wStmtAt(a, end); if (x) return x; if (a.key === 'la') { const v = wLaAt(end); if (v != null) return { v, how: 'Livret A: last known balance plus the transfers since' }; } }
     const pts = (S.snapshots && S.snapshots.points) || {}; const R = C.monthRange(k, S.cfg.cutoff);
@@ -89,7 +93,7 @@
   const W_LIVE = { SG: 'sg', REV: 'rev', TR: 'tr' };
 
   function wNowSrc(a) {
-    if (a.hand) { const h = wHand(a, D.today); if (h) return h; }
+    if (wTyped(a)) { const h = wHand(a, D.today); if (h) return h; }
     const book = a.tier === 'cash' || a.key === 'la' || a.key === 'ld';
     const pk = C.addMonths(tmThis(), -1); const e0 = C.monthRange(pk, S.cfg.cutoff).to; const s0 = wSrcAt(a, e0, pk);
     // market-valued accounts during the cycle: the value at the last cycle end plus what was paid in since; no gain until the next cycle-end value
@@ -123,7 +127,7 @@
   function wSrcBal(end, k) {
     const o = {}; WG.forEach(([g]) => { o[g] = 0; }); const miss = new Set(); let any = false;
     S.cfg.accounts.filter((a) => a.tier !== 'receivable').forEach((a) => { const g = wGroupOf(a); if (!g) return; const v = wSrcAt(a, end, k).v;
-      if (v == null) { if (Math.abs(+a.balance || 0) >= 0.5) miss.add(g); return; } o[g] += v; any = true; });
+      if (v == null) { if (!wTyped(a) && Math.abs(+a.balance || 0) >= 0.5) miss.add(g); return; } o[g] += v; any = true; });
     if (!any) return null; miss.forEach((g) => { o[g] = null; }); o.total = miss.size ? null : C.sum(WG, ([g]) => o[g] || 0); return o;
   }
   // a balance point counts for an account only if you typed that account that day (older points, without the list, count for every account)
@@ -141,7 +145,7 @@
   // a new typed figure on a manual cash account is a correction of that account, not an unexplained gap
   function wManualAdj(prevKey, key) {
     const e0 = C.monthRange(prevKey, S.cfg.cutoff).to, e1 = C.monthRange(key, S.cfg.cutoff).to;
-    return C.r2(C.sum(S.cfg.accounts.filter((a) => a.hand && a.tier === 'cash'), (a) => (wSrcAt(a, e1, key).v || 0) - (wSrcAt(a, e0, prevKey).v || 0) - wMoves(a, e0, e1).v));
+    return C.r2(C.sum(S.cfg.accounts.filter((a) => wTyped(a) && a.tier === 'cash'), (a) => (wSrcAt(a, e1, key).v || 0) - (wSrcAt(a, e0, prevKey).v || 0) - wMoves(a, e0, e1).v));
   }
   function wActCols() {
     const th = tmThis(); const pts = (S.snapshots && S.snapshots.points) || {}; const cols = []; const book = (S.overrides && S.overrides.recon) || {};
