@@ -1,0 +1,86 @@
+/* Ledger master theme. The ONLY file that may contain raw colours, font sizes, radii, shadows or spacing values.
+   styles.css and the page code use the variables below. Check with: node check-theme.js
+   Three layers: 1 palette (raw values) → 2 meaning (what components use) → 3 component sizes.
+   To restyle the app, change layer 1 or 2. Dark mode only re-points layer 2. */
+:root {
+  color-scheme: light;
+
+  /* ---- 1. palette ---- */
+  --navy-950: #0b1220; --navy-900: #111b2e; --navy-800: #1b2943; --navy-700: #2a3a5a;
+  --blue-800: #173b8f; --blue-700: #1f4fbf; --blue-500: #4a78d8; --blue-400: #6c9bff; --blue-300: #9db8ee; --blue-100: #dde7fb; --blue-50: #eef3fd;
+  --slate-900: #101828; --slate-700: #344054; --slate-600: #525d70; --slate-500: #667085; --slate-400: #98a2b3; --slate-300: #c3cad5; --slate-200: #e3e7ee; --slate-100: #eef0f4; --slate-50: #f5f6f8; --white: #ffffff;
+  --green-700: #0b6e3f; --green-400: #4ccb8b; --green-50: #e6f5ed; --green-950: #0e2b1f;
+  --red-700: #b42318; --red-400: #ff8078; --red-50: #fdebe9; --red-950: #3a1715;
+  --amber-800: #855400; --amber-600: #b97500; --amber-400: #f2b33d; --amber-50: #fcf2dc; --amber-950: #35270b;
+
+  /* ---- 2. meaning ---- */
+  --bg: var(--slate-50); --card: var(--white); --surface-2: var(--slate-100);
+  --ink: var(--slate-900); --ink-2: var(--slate-700); --muted: var(--slate-600); --ink-3: var(--slate-500);
+  --line: var(--slate-200); --line-2: var(--slate-300); --field: var(--slate-300);
+  --accent: var(--blue-700); --accent-fill: var(--blue-700); --accent-ink: var(--white); --accent-soft: var(--blue-50); --accent-edge: var(--blue-100);
+  --good: var(--green-700); --good-soft: var(--green-50);
+  --bad: var(--red-700); --bad-soft: var(--red-50);
+  --warn: var(--amber-800); --warn-soft: var(--amber-50); --amber: var(--amber-600);
+  --on-fill: var(--white);
+  --seg-bg: var(--slate-100); --seg-on: var(--white);
+  --toast-bg: var(--navy-900); --toast-ink: var(--white); --toast-acc: var(--blue-300);
+  --scrim: rgba(11, 18, 32, 0.45);
+  /* navigation: the same dark frame in light and dark, so the app keeps one identity */
+  --nav-bg: var(--navy-900); --nav-ink: var(--slate-300); --nav-ink-on: var(--white); --nav-hover: var(--navy-800); --nav-on: var(--navy-700); --nav-mark: var(--blue-400); --nav-warn: var(--amber-400); --nav-good: var(--green-400); --nav-bad: var(--red-400);
+  /* data: ordered ramps. s = series, t = liquidity tiers (most to least available) */
+  --s1: var(--blue-700); --s2: var(--blue-300); --s3: var(--slate-500); --s4: var(--slate-300); --s5: var(--blue-800);
+  --t0: var(--blue-800); --t1: var(--blue-700); --t2: var(--blue-500); --t3: var(--blue-300); --t4: var(--slate-300);
+  --grid: var(--slate-200); --axis: var(--slate-300); --chart-cost: var(--slate-400);
+
+  /* ---- type ---- */
+  --f-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  --fs-micro: 11px; --fs-cap: 12px; --fs-1: 13px; --fs-2: 15px; --fs-3: 17px; --fs-4: 22px; --fs-title: 28px; --fs-hero: 36px;
+  --fw-reg: 400; --fw-med: 500; --fw-semi: 600; --fw-bold: 700;
+  --lh-tight: 1.15; --lh-body: 1.45;
+  --track-tight: -0.02em; --track-label: 0.06em;
+
+  /* ---- space ---- */
+  --sp-hair: 2px; --sp-1: 4px; --sp-1h: 6px; --sp-2: 8px; --sp-2h: 10px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 96px;
+
+  /* ---- shape, depth, motion ---- */
+  --r-bar: 3px; --r-xs: 6px; --r-ctl: 8px; --r-card: 12px; --r-full: 999px; --r-round: 50%;
+  --bw: 1px; --bw-2: 2px;
+  --sh-card: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --sh-pop: 0 12px 32px rgba(16, 24, 40, 0.18);
+  --dur: 150ms;
+
+  /* ---- 3. components ---- */
+  --tap: 44px; --tap-sm: 36px;
+  --row-h: 40px;
+  --bar-h: 8px; --bar-h-lg: 12px;
+  --dot: 8px; --check: 18px;
+  --side-w: 232px; --top-h: 52px; --tabbar-h: 58px; --content-w: 1120px;
+  --rule-total: var(--bw) solid var(--ink-2);
+  --rule-grand: 3px double var(--ink-2);
+  --hdr: 0px; /* set by the app: height of the pinned header */
+
+  /* ---- icons drawn by CSS (used as masks, so they take any colour) ---- */
+  --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E");
+  --chev-d: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: var(--navy-950); --card: var(--navy-900); --surface-2: var(--navy-800);
+    --ink: var(--slate-50); --ink-2: var(--slate-300); --muted: var(--slate-400); --ink-3: var(--slate-400);
+    --line: var(--navy-800); --line-2: var(--navy-700); --field: var(--navy-700);
+    --accent: var(--blue-400); --accent-fill: var(--blue-700); --accent-soft: var(--navy-800); --accent-edge: var(--navy-700);
+    --good: var(--green-400); --good-soft: var(--green-950);
+    --bad: var(--red-400); --bad-soft: var(--red-950);
+    --warn: var(--amber-400); --warn-soft: var(--amber-950); --amber: var(--amber-400);
+    --seg-bg: var(--navy-950); --seg-on: var(--navy-700);
+    --toast-bg: var(--slate-100); --toast-ink: var(--slate-900); --toast-acc: var(--blue-700);
+    --scrim: rgba(0, 0, 0, 0.6);
+    --nav-bg: var(--navy-900);
+    --s1: var(--blue-400); --s2: var(--blue-700); --s3: var(--slate-400); --s4: var(--navy-700); --s5: var(--blue-300);
+    --t0: var(--blue-300); --t1: var(--blue-400); --t2: var(--blue-500); --t3: var(--blue-700); --t4: var(--navy-700);
+    --grid: var(--navy-800); --axis: var(--navy-700); --chart-cost: var(--slate-500);
+    --sh-card: none; --sh-pop: 0 12px 32px rgba(0, 0, 0, 0.6);
+  }
+}

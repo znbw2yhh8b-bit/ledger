@@ -28,7 +28,9 @@ A personal finance app for one person, built for the iPad. Plain static files: H
 | `app-settings.js` | Settings, Apple Pay log reader |
 | `app-events.js` | Click and input handlers |
 | `app-files.js` | File readers (Ledger CSV template, Trade Republic, Revolut, SG CSV), export and import, startup |
-| `styles.css` | The one stylesheet (light and dark) |
+| `theme.css` | **Master theme**: every colour, type size, space, radius and shadow, light and dark. Change the look here |
+| `styles.css` | Components and page parts; uses only the variables from `theme.css` |
+| `check-theme.js` | `node check-theme.js` fails if a design value is typed outside `theme.css` |
 | `manifest.webmanifest`, `icons/` | Home Screen app |
 | `vendor/supabase.js` | Supabase client v2.119.0, loaded only when `config.js` names a Supabase project |
 

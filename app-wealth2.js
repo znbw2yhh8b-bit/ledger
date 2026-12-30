@@ -261,7 +261,7 @@
     const known = (c) => (c.b.total != null ? c.b.total : C.sum(WG, ([k]) => c.b[k] || 0)); const pts = cols.filter((c) => c.b && known(c) > 0); if (pts.length < 3) { el.innerHTML = '<p class="muted sm">Needs three balances.</p>'; return; }
     const W = Math.max(300, el.clientWidth || 640), H = 250, m = { l: 56, r: 72, t: 20, b: 26 }; const pw = W - m.l - m.r, ph = H - m.t - m.b;
     const vals = pts.map(known).concat(pts.map((c) => c.hi).filter((x) => x != null)); const tk = niceTicks(Math.min(0, ...vals), Math.max(1, ...vals), 4); const top = tk[tk.length - 1], bot = tk[0];
-    const y = (x) => m.t + ph - ((x - bot) / (top - bot || 1)) * ph; const bw = pw / pts.length; const step = Math.ceil(pts.length / 12); let g = '';
+    const y = (x) => m.t + ph - ((x - bot) / (top - bot || 1)) * ph; const bw = pw / pts.length; const step = Math.ceil(pts.length / Math.min(12, Math.max(1, Math.floor(pw / 52)))); let g = '';
     tk.forEach((t) => { g += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${esc(compact(t))}</text>`; });
     g += `<defs><pattern id="w-h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="w-hl" x1="0" y1="0" x2="0" y2="6"/></pattern></defs>`;
     const ci = pts.findIndex((c) => c.kind === 'C'), near = Math.ceil(46 / bw); const lab = new Set(pts.map((c, i) => i).filter((i) => (i % step === 0 || i === pts.length - 1) && (ci < 0 || Math.abs(i - ci) >= near))); if (ci >= 0) lab.add(ci); if (pts.length - 1 !== ci) [...lab].forEach((i) => { if (i !== pts.length - 1 && i !== ci && pts.length - 1 - i < near) lab.delete(i); });

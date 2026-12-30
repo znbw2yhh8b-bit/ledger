@@ -64,7 +64,7 @@
   function asReturns() {
     const rows = S.cfg.accounts.filter((a) => a.tier !== 'cash' && (a.ret != null || a.tier === 'invest')).map((a, i) => `<tr><th scope="row">${esc(a.name)}</th><td class="num">${asIn('accounts.' + S.cfg.accounts.indexOf(a) + '.ret', asPct(a.ret), { u: 'pct', root: 'cfg', label: a.name + ' return' })}</td><td class="num">${a.tier === 'invest' ? asIn('accounts.' + S.cfg.accounts.indexOf(a) + '.vol', asPct(a.vol), { u: 'pct', root: 'cfg', label: a.name + ' risk' }) : '<span class="muted">–</span>'}</td><td class="num">${asIn('accounts.' + S.cfg.accounts.indexOf(a) + '.cap', a.cap, { root: 'cfg', label: a.name + ' ceiling' })}</td></tr>`).join('');
     return `<section class="card" id="as-returns">${asHead('Returns and risk', 'Yearly, before inflation, in %')}
-      <table class="tbl as-t"><thead><tr><th>Account</th><th class="num">Return</th><th class="num">Risk</th><th class="num">Ceiling</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+      <div class="as-x"><table class="tbl as-t"><thead><tr><th>Account</th><th class="num">Return</th><th class="num">Risk</th><th class="num">Ceiling</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
 
   function asGeneral(A) {

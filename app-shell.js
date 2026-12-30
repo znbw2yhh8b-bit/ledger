@@ -57,7 +57,7 @@
   // ---------- persistence: every read and write goes through Store (storage.js); the pages only see S ----------
   // keys: model, rules, overrides, snapshots, tax, model-backup-2026-11b, stmts/<id>, live/<id> (see README)
   let sync = 'starting'; const dirty = {}, writing = {}, timers = {};
-  const APP_VERSION = '11.14'; // shown under the menu, so you can see which version the iPad runs
+  const APP_VERSION = '11.17'; // shown under the menu, so you can see which version the iPad runs
   const ONLINE = () => Store.backend !== 'local';
   function saveLocal() { /* each change is written by persist, writeStmt or writeLive */ }
   function setSync(x) { const prev = sync; sync = x; ['sync', 'sync-side'].forEach((id) => { const el = document.getElementById(id); if (el) el.outerHTML = syncPill(id === 'sync-side'); }); if (x !== prev && x === 'error') toast('Last save failed'); }
@@ -273,12 +273,12 @@
   }
   // waterfall: steps = [{ l, v, t: 'total' | 'down' | 'up' }]; a total shows the running amount, a step moves it
   function bridgeSvg(steps, aria, W0, H0) {
-    const W = W0 || 760, H = H0 || 232, m = { l: 8, r: 8, t: 26, b: 46 }; const pw = W - m.l - m.r, ph = H - m.t - m.b; let run = 0; const bars = [];
+    const narrow = window.innerWidth < 760; const W = narrow ? 340 : W0 || 760, H = narrow ? 232 : H0 || 232, m = { l: 8, r: 8, t: 26, b: 46 }; const pw = W - m.l - m.r, ph = H - m.t - m.b; let run = 0; const bars = [];
     steps.forEach((s) => { if (s.t === 'total') { bars.push({ ...s, a: 0, b: s.v }); run = s.v; } else { const nx = run + (s.t === 'down' ? -s.v : s.v); bars.push({ ...s, a: run, b: nx }); run = nx; } });
     const hi = Math.max(1, ...bars.map((b) => Math.max(b.a, b.b))), lo = Math.min(0, ...bars.map((b) => Math.min(b.a, b.b))); const y = (v) => m.t + ph - ((v - lo) / (hi - lo)) * ph; const slot = pw / bars.length, bw = Math.min(64, slot * 0.6);
     let g = `<line class="base" x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}"/>`;
     bars.forEach((b, i) => { const cx = m.l + slot * i + slot / 2, top = y(Math.max(b.a, b.b)), bot = y(Math.min(b.a, b.b)); const h = Math.max(1.5, bot - top);
-      g += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${b.t === 'total' ? 'var(--s1)' : 'var(--s4)'}"/>`;
+      g += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${b.t === 'total' ? 'var(--s1)' : 'var(--chart-cost)'}"/>`;
       if (i < bars.length - 1) g += `<line class="grid" x1="${(cx + bw / 2).toFixed(1)}" x2="${(cx + slot - bw / 2).toFixed(1)}" y1="${y(b.b).toFixed(1)}" y2="${y(b.b).toFixed(1)}"/>`;
       g += svgT(cx, top - 6, Math.round(b.v) === 0 ? '0' : eur(b.v).replace(/[\s\u00a0\u202f]*€/, ''), 'cap', 'middle');
       const words = String(b.l).split(' '); const l1 = words.length > 2 ? words.slice(0, Math.ceil(words.length / 2)).join(' ') : words[0], l2 = words.length > 2 ? words.slice(Math.ceil(words.length / 2)).join(' ') : words.slice(1).join(' ');
@@ -296,7 +296,7 @@
     if (o.hline) { g += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${y(o.hline.v).toFixed(1)}" y2="${y(o.hline.v).toFixed(1)}" stroke="var(--ink-3)" stroke-dasharray="2 3"/>`; ends.push({ yy: y(o.hline.v), xx: W - m.r, t: o.hline.label, c: 'var(--muted)' }); }
     if (o.today != null) g += `<line class="today" x1="${x(o.today).toFixed(1)}" x2="${x(o.today).toFixed(1)}" y1="${m.t}" y2="${m.t + ph}"/>`;
     o.series.forEach((s) => { const ix = s.vals.map((v, i) => (v != null ? i : -1)).filter((i) => i >= 0); if (ix.length < 2) return; g += `<path d="M${ix.map((i) => x(i).toFixed(1) + ',' + y(s.vals[i]).toFixed(1)).join('L')}" class="ln" fill="none" stroke="${s.color}" style="stroke-width:${s.w || 2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''}/>`; if (s.end) lab.push({ yy: y(s.vals[ix[ix.length - 1]]), xx: x(ix[ix.length - 1]), t: s.end, c: s.color }); });
-    lab.sort((p, q) => p.yy - q.yy); lab.forEach((e, i) => { g += svgT(e.xx - 6, i === 0 ? e.yy - 9 : e.yy + 17, e.t, 'cap', 'end').replace('class="cap"', 'class="cap" fill="' + e.c + '"'); }); // end labels sit inside the plot: the higher line above, the other below
+    lab.sort((p, q) => p.yy - q.yy); lab.forEach((e, i) => { g += svgT(e.xx - 6, i === 0 || e.yy + 17 > H - m.b ? e.yy - 9 : e.yy + 17, e.t, 'cap', 'end').replace('class="cap"', 'class="cap" fill="' + e.c + '"'); }); // end labels sit inside the plot: the higher line above, the other below
     ends.sort((a, b) => a.yy - b.yy); let prev = -99; ends.forEach((e) => { const yy = Math.max(e.yy, prev + 13); prev = yy; g += svgT(e.xx + 6, yy + 4, e.t, 'cap').replace('class="cap"', 'class="cap" fill="' + e.c + '"'); });
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(o.aria)}">${g}</svg>`;
   }
