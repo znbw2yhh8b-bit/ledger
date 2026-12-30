@@ -209,7 +209,7 @@
     const tabs = otSeg('tab', tab, [['act', 'Actuals'], ['fc', 'Forecast']]);
     if (tab === 'act') { const cols = otActualCols(portrait); const met = ui.otAm === 'left' ? 'left' : 'cost'; const line = ui.otLine || 'cost.total';
       return `<div class="row ot-top">${tabs}</div><section class="card"><div class="card-h"><h2>${met === 'left' ? 'Left over' : esc(otLineLabel(line))}</h2>${otSeg('am', met, [['cost', 'Line'], ['left', 'Left over']])}</div>${met === 'left' ? '' : otLineSelect(cols.filter((q) => !q.sum))}<div class="chart-w" id="ot-chart"></div></section>
-        <section class="card" id="sec-table"><div class="card-h"><h2>Actuals</h2><span class="muted sm">Swipe left for averages and totals</span></div>${otTable(cols)}</section>`; }
+        <section class="card" id="sec-table"><div class="card-h"><h2>Actuals</h2><span class="muted sm">Swipe left for L6M avg, YTD1 (calendar), YTD2 (fiscal year), both with the current cycle to date, LTM</span></div>${otTable(cols)}</section>`; }
     const f = fcRun();
     return `<div class="row ot-top">${tabs}</div>
       <section class="card"><div class="card-h"><h2>${ui.otFm === 'left' ? 'Left over' : 'Wealth'}</h2>${otSeg('fm', ui.otFm || 'nw', [['nw', 'Wealth'], ['left', 'Left over']])}</div><div class="chart-w" id="ot-chart"></div></section>

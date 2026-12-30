@@ -103,7 +103,7 @@
         ${ap}${notes.length ? `<p class="sm muted">${notes.join(' ')}</p>` : ''}</details>`;
     };
     return `<section class="card" id="recon"><div class="card-h"><h2>Balance reconciliation</h2>${bad ? `<span class="chip chip-bad">${icon('alert', 'sm')}${bad} difference${bad === 1 ? '' : 's'} in the statements</span>` : `<span class="chip chip-good">${icon('check', 'sm')}Statements reconcile to the cent</span>`}</div>
-      ${off ? `<p class="sm muted">${off} saved balance${off === 1 ? '' : 's'} differ from the statements.</p>` : ''}
+      <p class="sm muted">Each month: opening balance + money in − money out should equal the closing balance on the statement, and each statement should open where the previous one closed.${off ? ` ${off} saved balance${off === 1 ? '' : 's'} differ from what the statements give.` : ''}</p>
       ${L.map(acc).join('')}${(() => { const um = D.txs.filter((t) => t.unmatched); return um.length ? `<div class="rc-app off"><span class="grow">${icon('alert', 'sm')} <b>Transfers that never arrived</b>: ${um.map((t) => `${fmtDate(t.date)} ${t.date.slice(0, 4)}, ${chE(t.amt, 2)} from SG to ${t.unmatched === 'REV' ? 'Revolut' : 'Trade Republic'}`).join('; ')}. Not on the other account's statement, so counted as spending.</span>${um.map((t) => `<button type="button" class="btn-sm" data-act="rc-add" data-v="${esc(t.id)}">It is on ${t.unmatched === 'REV' ? 'Revolut' : 'Trade Republic'}: add the missing line</button>`).join('')}</div>` : ''; })()}</section>`;
   }
 

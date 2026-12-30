@@ -59,6 +59,7 @@
   let sync = 'starting'; const dirty = {}, writing = {}, timers = {};
   const APP_VERSION = '11.17'; // shown under the menu, so you can see which version the iPad runs
   const ONLINE = () => Store.backend !== 'local';
+  function saveLocal() { /* each change is written by persist, writeStmt or writeLive */ }
   function setSync(x) { const prev = sync; sync = x; ['sync', 'sync-side'].forEach((id) => { const el = document.getElementById(id); if (el) el.outerHTML = syncPill(id === 'sync-side'); }); if (x !== prev && x === 'error') toast('Last save failed'); }
   function syncPill(side) {
     const here = ONLINE() ? ['good', 'cloud', 'Saved to your account'] : ['good', 'device', 'Saved on this iPad'];
@@ -191,7 +192,7 @@
     const pl = {}; keys.forEach((k) => { pl[k] = M.monthPL(txs, k, cfg, S.overrides.oneoff, refs[k]); });
     const lastKey = complete[complete.length - 1] || keys[keys.length - 1] || C.budgetMonth(today, cfg.cutoff);
     const rr = M.runRate(complete.slice(-cfg.runMonths).map((k) => pl[k]), cfg, []);
-    usdSync();
+    holdSync(); usdSync();
     wKinds(); D = { txs, today };
     const bal = {}; cfg.accounts.forEach((a) => { bal[a.key] = wBalNow(a); });
     const tiers = {}; TIERS.forEach(([t]) => { tiers[t] = C.sum(cfg.accounts.filter((a) => a.tier === t), (a) => bal[a.key]); });
@@ -218,7 +219,7 @@
     D.complete.forEach((k) => { const to = C.monthRange(k, S.cfg.cutoff).to; if (pts[to] || auto[to]) return; const h = D.history.find((x) => x.date === to); if (!h) return; auto[to] = { sg: h.sg, ...(h.la != null ? { la: h.la } : {}), est: true }; added++; });
     if (added) persist('snapshots');
   }
-  function changed() { D = null; render(); }
+  function changed() { saveLocal(); D = null; render(); }
 
   // ---------- charts ----------
   function niceTicks(min, max, n) {
@@ -228,6 +229,26 @@
     const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step; const t = [];
     for (let v = lo; v <= hi + step / 2; v += step) t.push(Math.round(v * 100) / 100);
     return t;
+  }
+  function legend(items) { return `<div class="legend">${items.map((it) => `<span class="lg"><i class="${it.line ? 'lg-line' : it.dot ? 'lg-dot' : 'lg-box'}" style="background:${it.dash ? `repeating-linear-gradient(90deg,${it.color} 0 4px,transparent 4px 7px)` : it.dots ? `repeating-linear-gradient(90deg,${it.color} 0 2px,transparent 2px 5px)` : it.color};${it.faint ? 'opacity:.5;' : ''}"></i>${esc(it.name)}</span>`).join('')}</div>`; }
+  // waterfall: income down to what is left
+  function waterfall(wrap, steps) {
+    const W = Math.max(280, wrap.clientWidth || 600), H = 230; const m = { l: 52, r: 10, t: 22, b: 30 }; const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    let run = 0; const bars = steps.map((s) => { if (s.total) { const b = { ...s, y0: 0, y1: s.value }; run = s.value; return b; } const b = { ...s, y0: run, y1: run - s.value }; run -= s.value; return b; });
+    const hi = Math.max(...bars.map((b) => Math.max(b.y0, b.y1)), 1), lo = Math.min(0, ...bars.map((b) => Math.min(b.y0, b.y1)));
+    const ticks = niceTicks(lo, hi, 4); const t0 = ticks[0], t1 = ticks[ticks.length - 1];
+    const y = (v) => m.t + ph - ((v - t0) / (t1 - t0)) * ph; const band = pw / steps.length; const bw = Math.min(46, band * 0.6);
+    const narrow = band < 64; const SHORT = { Essentials: 'Ess.', Lifestyle: 'Life' };
+    const fmt1 = (a) => (narrow && a >= 1000 ? (a / 1000).toFixed(1) + '\u00a0k€' : compact(a)); const fmt = (v) => (v < 0 ? `(${fmt1(-v)})` : fmt1(v));
+    let g = ''; for (const t of ticks) g += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${m.l - 8}" y="${y(t) + 4}" text-anchor="end">${esc(compact(t))}</text>`;
+    bars.forEach((b, i) => {
+      const cx = m.l + band * i + band / 2; const top = y(Math.max(b.y0, b.y1)), bot = y(Math.min(b.y0, b.y1)); const h = Math.max(1, bot - top);
+      g += `<rect x="${cx - bw / 2}" y="${top}" width="${bw}" height="${h}" rx="3" fill="${b.color}"><title>${esc(b.label)}: ${esc(eur(b.value))}</title></rect>`;
+      g += `<text class="cap" x="${cx}" y="${top - 6}" text-anchor="middle">${esc(b.total ? fmt(b.value) : b.value < 0 ? '+' + fmt(-b.value) : fmt(-b.value))}</text>`;
+      g += `<text class="axis" x="${cx}" y="${H - 10}" text-anchor="middle">${esc(narrow ? SHORT[b.label] || b.label : b.label)}</text>`;
+      if (i < bars.length - 1) { const yv = y(b.total ? b.y1 : b.y1); g += `<line x1="${cx + bw / 2}" x2="${cx + band - bw / 2}" y1="${yv}" y2="${yv}" class="today"/>`; }
+    });
+    wrap.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Where this month's income went">${g}<line class="base" x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}"/></svg>`;
   }
 
   // ---------- shell ----------
@@ -316,6 +337,11 @@
   function sharedMonth() { const ks = cycleKeys(); if (!ui.month || !ks.includes(ui.month)) ui.month = D.now ? D.now.key : ks[ks.length - 1]; return ui.month; }
   // cycle code and status for one cycle: Nov26C (open, to date), Oct26A (closed). Status reads "day 22 of 30" or "Closed".
   const cycleCode = (k) => M.colCode(k, D.complete.includes(k) ? 'A' : 'C');
+  function cycleStatus(k) {
+    if (D.complete.includes(k)) return 'Closed';
+    const r = C.monthRange(k, S.cfg.cutoff); const total = daysBetween(r.from, r.to) + 1; const day = Math.max(1, Math.min(total, daysBetween(r.from, D.today) + 1));
+    return D.today > r.to ? 'Not closed' : `day ${day} of ${total}`;
+  }
   function periodHtml() {
     const ks = cycleKeys(); if (!ks.length) return ''; const m = sharedMonth(); const i = ks.indexOf(m);
     return `<div class="per" role="group" aria-label="Cycle"><button type="button" class="btn-icon" data-act="per" data-v="-1" aria-label="Previous cycle" ${i <= 0 ? 'disabled' : ''}>${icon('chevL')}</button>
@@ -389,7 +415,7 @@
     const main = document.getElementById('main');
     const part = (id, title, body, act) => `<section class="part" id="${id}"><div class="part-h"><h2>${esc(title)}</h2>${act || ''}</div>${body}</section>`;
     const fn = { report: () => vReport() + part('transactions', 'Transactions', vLines()), time: vTime, assume: vAssume,
-      worth: vWorth,
+      worth: vWorth, hold: vHold,
       update: () => monthStrip() + part('freshness', 'Data', vUpdate()) + part('closelist', 'Close the cycle', vClose()) + balSheetHtml(), setup: vSettings }[ui.view] || vReport;
     const same = main.dataset.view === ui.view; const openK = same ? [...main.querySelectorAll('details[open][data-k]')].map((d) => d.dataset.k) : [];
     const y = window.scrollY; const sameView = main.dataset.view === ui.view; const keep = {}; main.querySelectorAll('[data-keep][id]').forEach((el) => { keep[el.id] = el.scrollTop; }); main.innerHTML = sync === 'signin' ? signInHtml() : pageHead() + fn();

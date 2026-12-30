@@ -31,7 +31,10 @@
   }
   // net worth at a month end, from the balances you recorded (not the automatic estimates)
   function nwAt(date) { const pts = (S.snapshots && S.snapshots.points) || {}; const k = Object.keys(pts).filter((d) => pts[d] && pts[d].nw != null && d <= date).sort().pop(); return k && daysBetween(k, date) <= 20 ? pts[k].nw : null; }
+  const cellH = (v) => (v == null ? '<span class="muted">–</span>' : eur(v));
   // ---------- Month: one page for a cycle, closed or current. Actual | Usual; every figure from the statements ----------
+  // day-to-day = purchases in the Everyday, Lifestyle and Trips buckets (the same buckets the usual month calls flexible)
+  const inFlex = (t) => ['everyday', 'lifestyle', 'trips'].includes(C.bucket6Of(t.cat));
   const MASSET = [['cash', 'Current accounts'], ['la', 'Livret A'], ['ld', 'LDDS'], ['pea', 'PEA'], ['pee', 'PEE'], ['pc', 'PERCOL']];
   const FLAG_BIG = 200; // a purchase at or above this, outside rent, bills, tax and transfers, is flagged as large
   const far = (v, u) => u != null && v - u > 20 && (u <= 0 ? true : (v - u) / u > 0.1); // rule H: more than 10% and more than 20 above
@@ -61,6 +64,11 @@
     const homeSum = C.sum(home.slice(0, upTo + 1), (x) => x), awaySum = C.sum(vals.slice(0, upTo + 1), (x) => x) - homeSum;
     return (D.dc[ck] = { rg, n, vals, awayIx, usual, uFlex, cum: C.cumul(home, upTo), upTo, open, homeDays, awayDays, homeSum, awaySum, perHome: homeDays ? homeSum / homeDays : null, uPerHome });
   }
+  // the one small ring of the app: spent, bills still due, left to spend
+  function ringSvg(spent, due, left, aria, centre) {
+    const R = 44, cx = 56, cy = 56, L = 2 * Math.PI * R; const tot = Math.max(1, spent + due + Math.max(0, left)); let off = 0; const seg = (v, c) => { const l = Math.max(0, v) / tot * L; const s = l > 0 ? `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${c}" stroke-width="12" stroke-dasharray="${l.toFixed(2)} ${(L - l).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>` : ''; off += l; return s; };
+    return `<svg class="ring" viewBox="0 0 112 112" width="112" height="112" role="img" aria-label="${esc(aria)}"><circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="var(--line)" stroke-width="12"/>${seg(spent, 'var(--s1)')}${seg(due, 'var(--s4)')}${seg(left, 'var(--s3)')}</svg>${centre ? `<div class="st-c"><div class="t-v">${esc(centre[0])}</div><div class="t-l">${esc(centre[1])}</div></div>` : ''}`;
+  }
   // steering: the figure left to spend, then one bar split into spent, bills still due and left
   function steerBar(spent, due, left, aria, centre) {
     const tot = Math.max(1, spent + due + Math.max(0, left)); const pc = (v) => (Math.max(0, v) / tot * 100).toFixed(2) + '%';
@@ -78,6 +86,7 @@
     // one-off windfalls (a gift, a sale) are in Money in but not in the saving rate
     const offMap = S.overrides.oneoff || {}; const wf = C.r2(C.sum(D.txs.filter((t) => t.month === key && offMap[t.id] && M.bucketOf(cfg, t.cat) === 'income' && t.cat !== 'Salary' && t.cat !== 'Bonus'), (t) => t.amt) + C.sum(paidInOf(key).filter((e) => e.oneoff && !e.noIncome), (e) => e.amt));
     const rateA = A.in.total - wf > 0 ? (A.left - wf) / (A.in.total - wf) : 0, rateU = uMoney > 0 && uLeft != null ? uLeft / uMoney : null;
+    const lbl = ML(key, true).replace(/ \d{4}$/, '');
     // 1. key figures: the actual, the usual month beneath
     const tile = (l, v, b, neg) => `<div class="tile"><div class="t-l">${l}</div><div class="t-v ${neg ? 'neg' : ''}">${v}</div><div class="t-s">${b}</div></div>`;
     const bTxt = (v) => (v == null ? 'No usual yet' : 'Usual ' + eur(v));
@@ -117,7 +126,7 @@
       + grp('Costs') + bucketRows + row('tot', 'Costs', A.cost.total, uCosts)
       + row('tot', 'Left over', A.left, uLeft)
       + grp('To assets') + assetRows + row('tot', 'To assets', A.assets.total, null) + '</tbody></table></div>';
-    const statement = `<section class="card" id="statement"><div class="card-h"><h2>Statement</h2><button type="button" class="info" data-act="info" data-v="stmt" aria-label="How this is worked out" aria-expanded="${!!ui.info}">${icon('info', 'sm')}</button></div>${ui.info === 'stmt' ? `<p class="sm muted">Usual month: median of the last ${U ? U.n : 0} closed cycles, without days away, one-offs and the bonus.</p>` : ''}${stmt}</section>`;
+    const statement = `<section class="card" id="statement"><div class="card-h"><h2>Statement</h2><span class="muted sm">${closed ? 'Actual and usual month' : 'To date and usual month'}</span><button type="button" class="info" data-act="info" data-v="stmt" aria-label="How this is worked out" aria-expanded="${!!ui.info}">${icon('info', 'sm')}</button></div>${ui.info === 'stmt' ? `<p class="sm muted">Usual month: median of the last ${U ? U.n : 0} closed cycles, without days away, one-offs and the bonus.</p>` : ''}${stmt}</section>`;
     // 5. day to day
     const DI = dayInfo(key); const series = []; if (DI.usual) series.push({ vals: DI.usual, color: 'var(--s4)', w: 2, end: 'Usual' }); series.push({ vals: DI.cum, color: 'var(--s1)', w: 2, end: codeA, above: true });
     const flexA = C.sum(['everyday', 'lifestyle', 'trips'], (b) => A.cost[b] || 0); const chartT = C.sum(DI.vals, (x) => x); const gapT = Math.abs(chartT - flexA) > 1;
@@ -142,6 +151,7 @@
     D.txs.filter((t) => t.month === key && t.amt <= -FLAG_BIG && ['everyday', 'lifestyle', 'trips'].includes(C.bucket6Of(t.cat)) && t.cat !== 'Between my accounts').sort((x, y) => x.amt - y.amt).slice(0, 3).forEach((t) => flag(`Large purchase: ${C.titleCase(C.merchant(t))}, ${eurT(-t.amt)} on ${fmtDate(t.date)}`, `data-act="flag-q" data-m="${key}" data-q="${esc(t.desc)}"`));
     const todo = D.txs.filter((t) => t.month === key && t.cat === 'To classify').length; if (todo) flag(`${todo} line${todo > 1 ? 's' : ''} to classify`, `data-act="now-todo" data-m="${key}"`);
     const mm = monthMarks().find((m) => m.k === key); if (mm && mm.missing.length) fl.push(`<li><a class="flag-r" href="#update"><span class="grow">${esc('Missing statement: ' + mm.missing.join(', '))}</span>${icon('chevR', 'sm')}</a></li>`);
+    const flags = fl.length ? `<section class="card" id="flags"><div class="card-h"><h2>Flags</h2><span class="muted sm">Tap one for its lines</span></div><ul class="flag-l">${fl.join('')}</ul></section>` : '';
     return `<div class="mbar" id="mbar"><div class="mbar-in" role="group" aria-label="Cycle">${periodBarHtml(key)}</div></div>${steer ? `<div class="m-half">${steer}${bridge}</div>` : bridge}<div class="m-grid"><div class="m-main">${statement}</div><div class="m-side">${metrics}</div></div>${daily}${sheetHtml()}`;
   }
   const periodBarHtml = (key) => { const ks = cycleKeys(); const i = ks.indexOf(key); return `<button type="button" class="btn-icon" data-act="per" data-v="-1" aria-label="Previous cycle" ${i <= 0 ? 'disabled' : ''}>${icon('chevL')}</button><b>${esc(cycleCode(key))}</b><button type="button" class="btn-icon" data-act="per" data-v="1" aria-label="Next cycle" ${i >= ks.length - 1 ? 'disabled' : ''}>${icon('chevR')}</button>`; };
@@ -162,7 +172,33 @@
 
 
   // ---------- cash flow ----------
+  const OUTB = ['essentials', 'lifestyle', 'family', 'tax'];
+  // the open month: what is booked so far plus what the usual month still has to come
+  function landing() {
+    return null; // landing projection switched off
+    const k = D.keys[D.keys.length - 1]; if (!k || D.complete.includes(k)) return null;
+    const pl = D.pl[k]; const a = ui.norm ? pl.norm : pl.raw; const u = D.rr.avg; const L = {};
+    L.income = Math.max(a.income, u.income || 0);
+    OUTB.forEach((b) => { L[b] = Math.max(a[b] || 0, u[b] || 0); });
+    L.surplus = L.income - OUTB.reduce((x, b) => x + L[b], 0) - (a.saving || 0) * 0 ;
+    L.surplus = a.surplus + (L.income - a.income) - OUTB.reduce((x, b) => x + (L[b] - (a[b] || 0)), 0);
+    L.rate = L.income > 0 ? L.surplus / L.income : 0; L.saving = a.saving;
+    const r = C.monthRange(k, S.cfg.cutoff); const left = Math.max(0, daysBetween(D.today, r.to));
+    return { key: k, a, L, left, r };
+  }
+  // habits of one month from its lines
+  function kpis(k, land) {
+    const cfg = S.cfg; const m = D.txs.filter((t) => t.month === k); const pl = D.pl[k]; const n = ui.norm ? pl.norm : pl.raw;
+    const inc = land ? land.L.income : n.income; const outgo = land ? land.L.essentials + land.L.lifestyle + land.L.family : n.essentials + n.lifestyle + n.family;
+    const eat = m.filter((t) => t.cat === 'Eating out & cafés' && t.amt < 0); const gro = m.filter((t) => t.cat === 'Groceries' && t.amt < 0);
+    const flex = -C.sum(m.filter((t) => t.amt < 0 && (FLEX.includes(t.cat) || VIA.includes(t.cat))), (t) => t.amt);
+    const r = C.monthRange(k, cfg.cutoff); const end = D.complete.includes(k) ? r.to : (D.today < r.to ? D.today : r.to); const days = Math.max(1, daysBetween(r.from, end) + 1);
+    const eatS = -C.sum(eat, (t) => t.amt), groS = -C.sum(gro, (t) => t.amt);
+    return { inc, outgo, pct: inc > 0 ? outgo / inc : null, eatN: eat.length, eatS, eatAvg: eat.length ? eatS / eat.length : 0, groN: gro.length, groS, groAvg: gro.length ? groS / gro.length : 0, perDay: flex / days, flex, days };
+  }
   // ---------- indicators ----------
+  const IND_FIXED = ['Rent', 'Energy', 'Internet & mobile', 'Home insurance', 'Subscriptions', 'Bank fees'];
+  const medianOf = (a) => { if (!a.length) return 0; const v = a.slice().sort((x, y) => x - y); const m = Math.floor(v.length / 2); return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
   const KIND = {
     groc: ['Groceries', (t) => t.cat === 'Groceries'],
     meals: ['Meals out (8 € and over)', (t) => t.cat === 'Eating out & cafés' && -t.amt >= 8],
@@ -170,6 +206,23 @@
     rides: ['Rides', (t) => /UBER|UBR\*|BOLT|G7|TAXI/i.test(t.desc || '')],
     big: ['Big purchases (over 150 €)', (t) => (FLEX.includes(t.cat) || VIA.includes(t.cat)) && -t.amt > 150],
   };
+  function indicators(k) {
+    const cfg = S.cfg; const pl = D.pl[k]; const n = pl.norm; const nc = pl.normCat || {}; const sp = (c) => -(nc[c] || 0);
+    const r = C.monthRange(k, cfg.cutoff); const open = !D.complete.includes(k); const to = open && D.today < r.to ? D.today : r.to;
+    const m = D.txs.filter((t) => t.month === k && t.amt < 0 && !(S.overrides.oneoff || {})[t.id]); const f = foodStats(k, r.from, to);
+    const g = m.filter((t) => t.cat === 'Groceries'); const ga = g.map((t) => -t.amt); const days = Math.max(1, f.days);
+    const e = m.filter((t) => t.cat === 'Eating out & cafés'); const meals = e.filter((t) => -t.amt >= 8); const cof = e.filter((t) => -t.amt < 8);
+    const sum = (l) => -C.sum(l, (t) => t.amt); const ride = m.filter((t) => /UBER|UBR\*|BOLT|G7|TAXI/i.test(t.desc));
+    const snack = m.filter((t) => /N\.S\.S/i.test(t.desc)); const big = m.filter((t) => (FLEX.includes(t.cat) || VIA.includes(t.cat)) && -t.amt > 150);
+    const fixed = C.sum(IND_FIXED, sp); const inc = n.income;
+    const flexT = sum(m.filter((t) => FLEX.includes(t.cat) || VIA.includes(t.cat)));
+    return { k, part: k < '2026-05' || !!f.hidden, open,
+      rate: n.rate, kept: n.surplus, fixedPct: inc > 0 ? fixed / inc : null, fixed, rentPct: inc > 0 ? sp('Rent') / inc : null,
+      grocDay: f.perDay, food: f.food, foodPct: inc > 0 ? f.food / inc : null, foodFlex: flexT > 0 ? f.food / flexT : null, daysHome: f.days, daysAway: f.awayN, grocN: g.length, perWeek: g.length / (days / 7), topUp: g.length ? ga.filter((a) => a < 8).length / g.length : null, basket: medianOf(ga), grocS: sum(g),
+      mealN: meals.length, mealS: sum(meals), mealAvgV: meals.length ? sum(meals) / meals.length : null, cofAvg: cof.length ? sum(cof) / cof.length : null, rideAvg: ride.length ? sum(ride) / ride.length : null, grocAvg: g.length ? sum(g) / g.length : null, bigAvg: big.length ? sum(big) / big.length : null, bigN: big.length, mealAvg: meals.length ? sum(meals) / meals.length : 0, cofN: cof.length, cofS: sum(cof), eatS: sum(e),
+      rideN: ride.length, rideS: sum(ride), snackN: snack.length, snackS: sum(snack),
+      paul: sp('Paid for Paul'), famPct: inc > 0 ? (sp('Paid for Paul') + sp('Support for parents')) / inc : null, bigS: sum(big), bigPct: flexT > 0 ? sum(big) / flexT : null, flexT };
+  }
   // search: accent- and case-blind, every word must match somewhere; amounts match 12,50 / 12.50 / 12.5 / -12
   const qNorm = (x) => String(x == null ? '' : x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   function qMatch(q, fields, amt) {

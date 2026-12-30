@@ -4,6 +4,7 @@
   const FLEX = ['Groceries', 'Eating out & cafés', 'Shopping & leisure', 'Trips & holidays', 'Spending in Lebanon', 'Transport', 'Health & pharmacy', 'Other spending'];
   const VIA = ['Spent via Revolut', 'Spent via Trade Republic'];
   const SLUG = { groceries: 'Groceries', eating: 'Eating out & cafés', food: 'Eating out & cafés', restaurant: 'Eating out & cafés', shopping: 'Shopping & leisure', clothes: 'Shopping & leisure', leisure: 'Shopping & leisure', trips: 'Trips & holidays', travel: 'Trips & holidays', transport: 'Transport', health: 'Health & pharmacy', other: 'Other spending' };
+  const SHORT_CAT = { 'Spending in Lebanon': 'Lebanon', 'Eating out & cafés': 'Eating out', 'Shopping & leisure': 'Shopping', 'Trips & holidays': 'Trips', 'Health & pharmacy': 'Health', 'Other spending': 'Other' };
   const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
   // food at home a day: groceries less ~10% for cleaning and household products, over the days of the month (or so far)
   const foodShare = () => (S.cfg.foodShare > 0 && S.cfg.foodShare <= 1 ? S.cfg.foodShare : 0.9);
@@ -23,6 +24,21 @@
       if (r && !blocked && daysBetween(r[1], d) <= 5) r[1] = d; else runs.push([d, d]); });
     const set = new Set(); runs.filter(([x, y]) => x !== y).forEach(([x, y]) => { for (let d = x; d <= y; d = next(d)) if (tripDay.has(d) || !home.has(d)) set.add(d); });
     D._away = set; return set;
+  }
+  // food at home a day: 90% of groceries (the rest is cleaning and household), over the days you were in Paris
+  function foodStats(key, from, to) {
+    const m = D.txs.filter((t) => t.month === key); const g = -C.sum(m.filter((t) => t.cat === 'Groceries'), (t) => t.amt); const out = -C.sum(m.filter((t) => t.cat === 'Eating out & cafés'), (t) => t.amt);
+    const outN = m.filter((t) => t.cat === 'Eating out & cafés' && t.amt < 0).length; const away = awayDays();
+    let days = 0, awayN = 0; for (let d = from; d <= to; d = new Date(Date.parse(d) + 864e5).toISOString().slice(0, 10)) { if (away.has(d)) awayN++; else days++; }
+    const itemised = new Set(m.map((t) => t.acct));
+    const hidden = m.some((t) => t.cat === 'Card bill (closed)' && t.amt < 0) ? 'Amex' : m.some((t) => t.cat === 'Spent via Revolut' && t.amt < 0) && !itemised.has('REV') ? 'Revolut' : m.some((t) => t.cat === 'Spent via Trade Republic' && t.amt < -310) && !itemised.has('TR') ? 'Trade Republic' : null;
+    return { groc: g, food: g * foodShare(), out, outN, days, awayN, perDay: days ? (g * foodShare()) / days : 0, hidden };
+  }
+  function foodMonth(key) { const r = C.monthRange(key, S.cfg.cutoff); return foodStats(key, r.from, r.to); }
+  // usual: median of the closed months where every card is itemised
+  function foodUsual(before) {
+    const v = D.complete.filter((k) => k < before).map(foodMonth).filter((f) => !f.hidden && f.days >= 10).map((f) => f.perDay).slice(-6).sort((a, b) => a - b);
+    if (!v.length) return null; const mid = Math.floor(v.length / 2); return { perDay: v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2, n: v.length };
   }
   function nowInfo() {
     const cfg = S.cfg; const key = C.budgetMonth(D.today, cfg.cutoff); const r = C.monthRange(key, cfg.cutoff);
@@ -97,6 +113,13 @@
   }
   function dueRow(x) { const done = !!x.paid; const diff = done && Math.abs(x.paid.amt - x.amt) >= 0.5; const st = done ? `<span class="ok">${icon('check', 'sm')} ${x.amt < 0 ? 'paid' : 'received'} ${fmtDate(x.paid.date)}${diff ? `: ${eur(Math.abs(x.paid.amt), 2)} instead of ${eur(Math.abs(x.amt), 2)}` : ''}</span>` : x.late ? '<span class="warn-t">not on your statements yet</span>' : x.date && x.date < D.today ? 'probably paid' : 'to come';
             return `<li class="txr ${done ? 'past' : ''}"><div class="tx-d">${done ? fmtDate(x.paid.date) : x.date ? fmtDate(x.date) : 'Plan'}</div><div class="tx-m"><div class="tx-n">${esc(x.name)}</div><div class="tx-s">${esc(x.sub)} · ${st}</div></div><div class="tx-a num ${x.amt > 0 ? 'pos' : ''}">${eurL(done ? x.paid.amt : x.amt, 2)}</div></li>`; ; }
+  // money in for the open month: received so far against the usual month
+  function incomeInfo(N) {
+    const cfg = S.cfg; const one = S.overrides.oneoff || {}; const got = D.txs.filter((t) => t.month === N.key && t.amt > 0 && M.bucketOf(cfg, t.cat) === 'income').sort((a, b) => b.date.localeCompare(a.date));
+    const reg = got.filter((t) => !one[t.id]); const oo = got.filter((t) => one[t.id]);
+    const rec = C.sum(reg, (t) => t.amt); const usual = D.rr.avg.income || 0; const exp = Math.max(rec, usual);
+    return { got, reg, oo, ooSum: C.sum(oo, (t) => t.amt), rec, usual, exp, toCome: Math.max(0, exp - rec) };
+  }
   // watched lines for the month so far (statement lines plus Apple Pay entries), against the median of the last closed months
   const WATCH_NAMES = { groceries: 'Groceries', eating: 'Eating out', food: 'Food total', subs: 'Subscriptions', other: 'Other spending', friends: 'Friends, net', paul: 'Paid for Paul' };
   function watchedMonth(key, txs, ctx) { const st = C.statement(txs, key, { trPea: S.cfg.trPea }); return C.watched(st, txs, key, ctx); }
@@ -108,7 +131,7 @@
   }
   function shortcutHtml() {
     const tmpl = `${ART_URL}#add-`;
-    return `<section class="card"><details data-k="shortcut"><summary><h2 class="inl">Add from your iPhone</h2></summary>
+    return `<section class="card"><details data-k="shortcut"><summary><h2 class="inl">Add from your iPhone</h2><span class="muted sm">Log every Apple Pay payment, then update here with one tap</span></summary>
       <h3>1. Log each payment (once, about 5 minutes)</h3>
       <ol class="method">
         <li>On your iPhone open <b>Shortcuts → Automation → + → Transaction</b>. Select all your cards, leave “When I tap” on, choose <b>Run Immediately</b>, then <b>New Blank Automation</b>.</li>
@@ -123,7 +146,7 @@
         <li>Shops your rules know get a category; others show as “To classify” in Entries.</li>
         <li>Dollar payments are converted at the day’s rate. Lebanese pound payments are skipped: add those in euros by hand.</li>
       </ol>
-      
+      <p class="sm muted mt">These entries only feed This month. At month close the statements replace them: the report and cash-flow trend use statement lines only.</p>
       <details class="mt"><summary class="sm"><b>Older option: open a link per payment</b> </summary>
       <ol class="method">
         <li>The shortcut opens this page with the purchase in the address. The format is the page address, then <code>#add-</code>, the amount in cents, then optionally <code>-cat-</code> and a category, then <code>-at-</code> and the shop.</li>

@@ -115,7 +115,7 @@
     if (t.id === 'restore-in') { restore(t.files[0]); t.value = ''; return; }
     if (t.dataset.acc) {
       const a = cfg.accounts.find((x) => x.key === t.dataset.acc); if (!a) return; const f = t.dataset.f;
-      if (f === 'cur') { const fx = fxNow(); if (t.value === 'USD') { a.cur = 'USD'; a.balCur = fx ? C.r2((+a.balance || 0) / fx.r) : +a.balance || 0; usdSync(); } else { delete a.cur; delete a.balCur; delete a.fxAt; } persist('model'); changed(); toast(t.value === 'USD' ? `${a.name} is now kept in dollars: type its balance in $` : `${a.name} is back in euros`); return; }
+      if (f === 'cur') { const fx = fxNow(); if (t.value === 'USD') { a.cur = 'USD'; a.balCur = fx ? C.r2((+a.balance || 0) / fx.r) : +a.balance || 0; usdSync(); fxDaily(); } else { delete a.cur; delete a.balCur; delete a.fxAt; } persist('model'); changed(); toast(t.value === 'USD' ? `${a.name} is now kept in dollars: type its balance in $` : `${a.name} is back in euros`); return; }
       if (f === 'opened') { if (t.value) a.opened = t.value; else delete a.opened; } else if (f === 'avail') { a.avail = t.value; if (t.value !== 'locked') delete a.unlock; } else if (f === 'unlock') { if (t.value) a.unlock = t.value; else delete a.unlock; } else if (f === 'name') a.name = t.value; else if (f === 'tier') { a.tier = t.value; if (a.tier !== 'cash') delete a.hand; } else if (f === 'method') { a.method = t.value; a.methodSet = true; if (t.value === 'manual') a.hand = true; else delete a.hand; if (S.cfg.atm && S.cfg.atm.to === a.key && t.value !== 'manual') S.cfg.atm = null; } else if (f === 'cap') a.cap = isNaN(v) || v <= 0 ? undefined : v; else if (!isNaN(v)) a[f] = v / 100;
       persist('model'); changed(); return;
     }
@@ -161,7 +161,7 @@
       const name = document.getElementById('a-name').value.trim(); const tier = document.getElementById('a-tier').value; const hand = tier === 'cash' && !!(document.getElementById('a-hand') || {}).checked; const bal = num(document.getElementById('a-bal').value);
       if (!name) return; const key = 'a' + uid8(); const usd = document.getElementById('a-cur') && document.getElementById('a-cur').value === 'USD'; const b0 = isNaN(bal) ? 0 : bal;
       cfg.accounts.push({ key, name, tier, ...(hand ? { hand: true, past: { until: C.addMonths(tmThis(), -1), bal: 0 } } : {}), balance: usd ? (fxNow() ? C.r2(b0 * fxNow().r) : b0) : b0, asOf: t, ...(usd ? { cur: 'USD', balCur: b0 } : {}), ...(tier === 'invest' ? { ret: 0.06, vol: 0.15 } : tier === 'savings' ? { ret: 0.017 } : tier === 'other' ? { ret: 0, vol: 0 } : {}) });
-      persist('model'); changed(); if (usd) toast(usd ? `Account added in dollars${fxNow() ? ` (≈ ${eur(C.r2(b0 * fxNow().r))})` : ''}` : 'Account added'); return;
+      persist('model'); changed(); if (usd) fxDaily(); toast(usd ? `Account added in dollars${fxNow() ? ` (≈ ${eur(C.r2(b0 * fxNow().r))})` : ''}` : 'Account added'); return;
     }
   });
   // remember which cards are open: toggle does not bubble, so one captured listener; typing never fires it

@@ -14,13 +14,14 @@
     }
     return `<form id="xcheck"><div class="tbl-w"><table class="tbl xc"><thead><tr><th>Account</th><th class="num">Saved</th><th class="num">Today in your app</th></tr></thead><tbody>${rows}
       ${only ? '' : `<tr class="tot"><td>Net worth</td><td class="num">${eur(D.nw)}</td><td></td></tr>`}</tbody></table></div>
-      <div class="row end"><span class="muted sm grow">Fill only what you checked.</span><button class="btn-sm" type="submit">Save and record</button></div></form>`;
+      <div class="row end"><span class="muted sm grow">Type only the ones you check; the others keep their saved balance. Saving records your net worth for today.</span><button class="btn-sm" type="submit">Save and record</button></div></form>`;
   }
 
-  // ---------- small helpers that other pages still use ----------
+  // ---------- small helpers that other pages still use (Holdings and the Alpha Vantage price feed were removed 13 Nov 2026) ----------
   const H = () => [];
   const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, '');
   const pctS = (v) => `${Math.round(v * 100)}%`;
+  const pctSg = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}%`;
   const isoD = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   // dollar accounts keep the last rate saved before the feed was removed
   const fxNow = () => (S.cfg.avFx && S.cfg.avFx.r > 0 ? S.cfg.avFx : null);
@@ -32,3 +33,7 @@
     if (hst && hst.length) { const last = hst[hst.length - 1][0]; if (now && d > last && now.d >= d) return now.r; let r = hst[0][1]; for (const [dd, v] of hst) { if (dd <= d) r = v; else break; } return r; }
     return now ? now.r : null;
   }
+  async function fxDaily() { /* no price feed */ }
+  function holdSync() { /* no holdings */ }
+  function vHold() { location.hash = 'worth'; return ''; }
+  function feeCard() { return ''; }
