@@ -195,46 +195,67 @@
       return { n: ls.length + hl.length, v: -C.sum(ls, (t) => +t.amt || 0) + C.sum(hl, (e) => +e.amt || 0), how: hl.length ? (ls.length ? 'SG transfers and your entries' : 'your entries') : 'SG transfers' }; }
     const ls = wAcctLines(a, from, to); return { n: ls.length, v: C.sum(ls, (t) => +t.amt || 0), fx: C.sum(ls.filter((t) => /Exchange rate effect/.test(t.desc || '')), (t) => +t.amt || 0), how: 'statement lines' };
   }
+  // reconciliation: one card per account that does not match, the matching ones folded into one line
+  const rcName = (a) => esc(a.name.replace(/\s*••\d+/, '')) + (isUsd(a) ? ' <span class="muted">USD</span>' : '');
+  const rcOff = (r) => r.gap == null || Math.abs(r.gap) >= 0.01;
+  const rcRow = (label, value, cls) => `<div class="rc-r ${cls || ''}"><span>${label}</span><span class="num">${value}</span></div>`;
+  const rcMore = (key, label, body, cls) => `<details class="${cls || 'rc-more'}" data-k="${esc(key)}"${ui.dOpen[key] ? ' open' : ''}><summary>${label}</summary>${body}</details>`;
+  // the lines behind an account's change between two days, from the same places wMoves adds up
+  function rcLines(r, from, to) {
+    const a = r.a, cat = { la: 'Livret A', ld: 'LDDS' }[a.key], inR = (t) => t.date > from && t.date <= to;
+    const own = Object.values(S.stmts || {}).some((x) => wStKey(x) === a.key && x.from <= C.dayAdd(from, 1) && C.covers(x.to, to));
+    let ls;
+    if (cat && !own) ls = D.txs.filter((t) => t.cat === cat && String(t.acct).startsWith('SG') && inR(t)).map((t) => ({ ...t, amt: -t.amt }));
+    else if (!Object.values(S.stmts || {}).some((x) => wStKey(x) === a.key)) ls = D.txs.filter((t) => t.toOwn === a.key && inR(t)).map((t) => ({ ...t, amt: -t.amt })).concat(handLines(a.key, from, to));
+    else ls = wAcctLines(a, from, to);
+    const rest = C.r2(r.mv.v - C.sum(ls, (t) => +t.amt || 0));
+    return ls.sort((x, y) => x.date.localeCompare(y.date)).map((t) => rcRow(`${esc(fmtDate(t.date))} · ${esc(t.desc || t.merchant || t.name || t.cat || '')}`, rcN(+t.amt))).join('')
+      + (Math.abs(rest) >= 0.01 ? rcRow('Typed transfers', rcN(rest)) : '') || '<p class="muted sm">No lines in this period.</p>';
+  }
+  // r: { a, s0, mv, exp, gap, v, end }; o: { key, title, from, to, says, book }
+  function rcCard(r, o) {
+    const state = r.gap == null ? '<span class="muted">Not checked</span>' : rcOff(r) ? `<span class="rc-bad-t">${rcN(Math.abs(r.gap))} ${r.gap < 0 ? 'short' : 'over'}</span>` : '<span class="rc-ok">Matches</span>';
+    return `<div class="rc2">${rcRow(o.title, state, 'rc-h')}
+      ${rcRow(`Start, ${esc(fmtDate(o.from))}`, rcN(r.s0.v))}${rcRow(`${r.mv.n} line${r.mv.n === 1 ? '' : 's'} to ${esc(fmtDate(o.to))}`, rcN(r.mv.v))}${rcRow('Should be', rcN(r.exp), 'rc-sum')}${rcRow(o.says, rcN(r.v))}
+      <div class="rc-act">${rcMore(o.key + '-l', 'See the lines', rcLines(r, o.from, o.to), 'rc-lines')}${o.book || ''}</div>
+      ${rcMore(o.key + '-s', 'Where these figures come from', rcRow('Start', esc(r.s0.how || '–')) + rcRow('Changes', esc(r.mv.how)) + rcRow(o.says, esc(r.end)))}</div>`;
+  }
+  function rcMatches(key, list, others) {
+    if (!list.length) return '';
+    const label = `<span class="rc-ok">${icon('check', 'sm')}</span> ${list.length}${others ? ' other' : ''} account${list.length === 1 ? ' matches' : 's match'}`;
+    return rcMore(key, label, list.map((r) => rcRow(rcName(r.a), rcN(r.v))).join(''));
+  }
   // one group (current accounts, Livret A, LDDS) for one ended cycle: each account from the previous cycle end to this one
   function reconBlock(c, k, prevKey, o) {
     const lab = (WG.find((g) => g[0] === k) || [0, k])[1]; const e0 = C.monthRange(prevKey, S.cfg.cutoff).to, e1 = C.monthRange(c.key, S.cfg.cutoff).to;
     const accs = S.cfg.accounts.filter((a) => a.tier !== 'receivable' && wGroupOf(a) === k);
-    const R = accs.map((a) => { const s0 = wSrcAt(a, e0, prevKey), s1 = wSrcAt(a, e1, c.key), mv = wMoves(a, e0, e1); const exp = s0.v == null ? null : C.r2(s0.v + mv.v); const gap = exp == null || s1.v == null ? null : C.r2(s1.v - exp); return { a, s0, s1, mv, exp, gap }; })
-      .filter((r) => r.mv.n || Math.abs(r.s0.v || 0) >= 0.005 || Math.abs(r.s1.v || 0) >= 0.005);
-    const tot = (f) => (R.some((r) => r[f] == null) ? null : C.r2(C.sum(R, (r) => r[f])));
-    const t0 = R.some((r) => r.s0.v == null) ? null : C.r2(C.sum(R, (r) => r.s0.v)), t1 = R.some((r) => r.s1.v == null) ? null : C.r2(C.sum(R, (r) => r.s1.v)); const tg = tot('gap');
-    const rest = tg == null ? null : C.r2(o - tg);
-    const rows = R.map((r) => `<tr><th scope="row" class="tm-l">${esc(r.a.name.replace(/\s*••\d+/, ''))}${isUsd(r.a) ? ' <span class="muted">USD</span>' : ''}</th><td class="num">${rcN(r.s0.v)}</td><td class="num">${rcN(r.mv.v)}<small class="muted"> ${r.mv.n}</small></td><td class="num">${rcN(r.exp)}</td><td class="num">${rcN(r.s1.v)}</td><td class="num ${r.gap != null && Math.abs(r.gap) >= 0.01 ? 'rc-bad-t' : ''}">${r.gap != null && Math.abs(r.gap) < 0.01 ? `<span class="rc-ok">${icon('check', 'sm')}</span>` : rcN(r.gap)}</td></tr>
-      <tr class="rc2-src"><td colspan="6">${esc(fmtDate(e0))}: ${esc(r.s0.how)} · ${esc(fmtDate(e1))}: ${esc(r.s1.how)} · ${r.mv.n} ${esc(r.mv.how)}</td></tr>`).join('');
+    const R = accs.map((a) => { const s0 = wSrcAt(a, e0, prevKey), s1 = wSrcAt(a, e1, c.key), mv = wMoves(a, e0, e1); const exp = s0.v == null ? null : C.r2(s0.v + mv.v); const gap = exp == null || s1.v == null ? null : C.r2(s1.v - exp); return { a, s0, mv, exp, gap, v: s1.v, end: s1.how || '–' }; })
+      .filter((r) => r.mv.n || Math.abs(r.s0.v || 0) >= 0.005 || Math.abs(r.v || 0) >= 0.005);
+    const off = R.filter(rcOff); const rest = R.some((r) => r.gap == null) ? null : C.r2(o - C.sum(R, (r) => r.gap));
+    const book = `<button type="button" class="btn-sm" data-act="w-book" data-m="${c.key}" data-k="${k}" data-v="${C.r2(o)}">Book ${rcN(o)}</button>`;
+    const one = off.length === 1;
+    const cards = off.map((r) => rcCard(r, { key: `rc-${c.key}-${r.a.key}`, title: `${rcName(r.a)}, ${esc(c.h)}`, from: e0, to: e1, says: 'Statement says', book: one ? book : '' })).join('');
     const why = rest != null && Math.abs(rest) >= 1 ? `<p class="sm rc-bad-t">${rcN(rest)} of the difference is in no account's lines: a line filed in the wrong category (a cost or a move to savings marked "Between my accounts"), or a check-in that moved the starting balance. Fix the category before booking.</p>` : '';
-    return `<div class="rc2"><div class="rc2-h"><div><b>${esc(lab)} · ${esc(c.h)}</b><div class="muted sm">${esc(fmtDate(e0))} → ${esc(fmtDate(e1))} · rolled ${rcN(c.roll[k])} · statements ${rcN(c.s[k])}</div></div>
-      <div class="rc2-d"><span class="muted sm">Difference</span><b class="rc-bad-t">${rcN(o)}</b></div><button type="button" class="btn-sm" data-act="w-book" data-m="${c.key}" data-k="${k}" data-v="${C.r2(o)}">Book ${rcN(o)}</button></div>
-      <div class="tm-w"><table class="tm-t ot-t rc2-t"><thead><tr><th class="tm-l">Account</th><th class="num">${esc(fmtDate(e0))}</th><th class="num">Its lines</th><th class="num">Expected ${esc(fmtDate(e1))}</th><th class="num">Statement ${esc(fmtDate(e1))}</th><th class="num">Gap</th></tr></thead>
-      <tbody>${rows}</tbody><tfoot><tr class="tot"><th scope="row" class="tm-l">${esc(lab)}</th><td class="num">${rcN(t0)}</td><td class="num">${rcN(C.r2(C.sum(R, (r) => r.mv.v)))}</td><td class="num">${rcN(tot('exp'))}</td><td class="num">${rcN(t1)}</td><td class="num">${rcN(tg)}</td></tr></tfoot></table></div>${why}</div>`;
+    const group = one ? '' : `<div class="rc2">${rcRow(`${esc(lab)}, ${esc(c.h)}`, `<span class="rc-bad-t">${rcN(o)}</span>`, 'rc-h')}<div class="rc-act">${book}</div></div>`;
+    return cards + group + why + rcMatches(`rc-${c.key}-${k}-ok`, R.filter((r) => !rcOff(r)), off.length > 0);
   }
   // the current cycle so far: each account that has a statement balance since the last cycle end (a mid-month upload with balances), checked at that file's last date
   function reconSoFar(c, prevKey) {
     if (!c || !prevKey) return ''; const e0 = C.monthRange(prevKey, S.cfg.cutoff).to;
-    const R = S.cfg.accounts.filter((a) => a.tier !== 'receivable' && W_BOOK.includes(wGroupOf(a))).map((a) => {
+    const mine = S.cfg.accounts.filter((a) => a.tier !== 'receivable' && W_BOOK.includes(wGroupOf(a)));
+    const R = mine.map((a) => {
       const st = Object.values(S.stmts || {}).filter((x) => wStKey(x) === a.key && x.closing != null && x.to > e0 && x.to <= D.today).sort((p, q) => q.to.localeCompare(p.to))[0]; if (!st) return null;
       const s0 = wSrcAt(a, e0, prevKey), mv = wMoves(a, e0, st.to); const exp = s0.v == null ? null : C.r2(s0.v + mv.v); const gap = exp == null ? null : C.r2(st.closing - exp);
-      return { a, s0, mv, exp, gap, to: st.to, v: +st.closing };
+      return { a, s0, mv, exp, gap, to: st.to, v: +st.closing, end: `file to ${fmtDate(st.to)}`, says: 'File says' };
     }).filter(Boolean);
     // what you typed during the cycle, against the flows on that day
-    const T = S.cfg.accounts.filter((a) => a.tier !== 'receivable' && W_BOOK.includes(wGroupOf(a)) && a.asOf && a.asOf > e0 && a.asOf <= D.today).map((a) => {
-      const s0 = wSrcAt(a, e0, prevKey); if (s0.v == null) return null; const f = wFlowAt(a, e0, s0.v, a.asOf); return { a, s0, f, d: a.asOf, typed: +a.balance || 0, gap: C.r2((+a.balance || 0) - f.v) }; }).filter(Boolean);
-    if (!R.length && !T.length) return '';
-    const bad = R.filter((r) => r.gap != null && Math.abs(r.gap) >= 0.01).length;
-    const tBad = T.filter((r) => Math.abs(r.gap) >= 0.01).length;
-    const tRows = T.map((r) => `<tr><th scope="row" class="tm-l">${esc(r.a.name.replace(/\s*••\d+/, ''))}</th><td class="num">${esc(fmtDate(r.d))}</td><td class="num">${rcN(r.f.v)}</td><td class="num">${rcN(r.typed)}</td><td class="num ${Math.abs(r.gap) >= 0.01 ? 'rc-bad-t' : ''}">${Math.abs(r.gap) < 0.01 ? `<span class="rc-ok">${icon('check', 'sm')}</span>` : rcN(r.gap)}</td></tr>
-      <tr class="rc2-src"><td colspan="5">Flows: ${esc(fmtDate(e0))} ${esc(r.s0.how)}, then ${r.f.n} line${r.f.n === 1 ? '' : 's'}${r.f.live ? ` and ${r.f.live} Apple Pay` : ''} to ${esc(fmtDate(r.d))}</td></tr>`).join('');
-    const tBlock = T.length ? `<div class="tm-w"><table class="tm-t ot-t rc2-t"><thead><tr><th class="tm-l">Typed balance</th><th class="num">On</th><th class="num">Flows give</th><th class="num">You typed</th><th class="num">Difference</th></tr></thead><tbody>${tRows}</tbody></table></div>
-      ${tBad ? '<p class="muted sm">A check only: Wealth keeps the flows. A difference usually means lines or Apple Pay entries not yet in, or a balance read before a transfer arrived. It settles when the cycle\'s statements come in.</p>' : ''}` : '';
-    const rows = R.map((r) => `<tr><th scope="row" class="tm-l">${esc(r.a.name.replace(/\s*••\d+/, ''))}</th><td class="num">${rcN(r.s0.v)}</td><td class="num">${rcN(r.mv.v)}<small class="muted"> ${r.mv.n}</small></td><td class="num">${esc(fmtDate(r.to))}</td><td class="num">${rcN(r.exp)}</td><td class="num">${rcN(r.v)}</td><td class="num ${r.gap != null && Math.abs(r.gap) >= 0.01 ? 'rc-bad-t' : ''}">${r.gap != null && Math.abs(r.gap) < 0.01 ? `<span class="rc-ok">${icon('check', 'sm')}</span>` : rcN(r.gap)}</td></tr>
-      <tr class="rc2-src"><td colspan="7">${esc(fmtDate(e0))}: ${esc(r.s0.how)} · ${r.mv.n} ${esc(r.mv.how)} to ${esc(fmtDate(r.to))}</td></tr>`).join('');
-    return `<div class="rc2"><div class="rc2-h"><div><b>${esc(c.h)} so far</b><div class="muted sm">${R.length ? `Files uploaded since ${esc(fmtDate(e0))}, each checked at its last balance${bad ? '' : ': every one ties'}` : 'Balances you typed since ' + esc(fmtDate(e0))}</div></div></div>
-      ${R.length ? `<div class="tm-w"><table class="tm-t ot-t rc2-t"><thead><tr><th class="tm-l">Account</th><th class="num">${esc(fmtDate(e0))}</th><th class="num">Its lines</th><th class="num">File to</th><th class="num">Expected</th><th class="num">File says</th><th class="num">Gap</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
-      ${bad ? '<p class="sm rc-bad-t">A gap means a line is missing or doubled in that file, or the file\'s balance is wrong. Fix it now; book anything left only once the cycle has ended.</p>' : ''}${tBlock}</div>`;
+    const T = mine.filter((a) => a.asOf && a.asOf > e0 && a.asOf <= D.today).map((a) => {
+      const s0 = wSrcAt(a, e0, prevKey); if (s0.v == null) return null; const f = wFlowAt(a, e0, s0.v, a.asOf); const typed = +a.balance || 0;
+      return { a, s0, mv: { n: f.n + (f.live || 0), v: C.r2(f.v - s0.v), how: f.live ? 'statement lines and Apple Pay' : 'statement lines' }, exp: f.v, gap: C.r2(typed - f.v), to: a.asOf, v: typed, end: `typed on ${fmtDate(a.asOf)}`, says: 'You typed', typed: true };
+    }).filter(Boolean);
+    const all = R.concat(T); if (!all.length) return '';
+    const cards = all.filter(rcOff).map((r) => rcCard(r, { key: `rc-now-${r.a.key}${r.typed ? '-t' : ''}`, title: `${rcName(r.a)}, so far`, from: e0, to: r.to, says: r.says })).join('');
+    return cards + rcMatches('rc-now-ok', all.filter((r) => !rcOff(r)), cards !== '');
   }
   // open differences on current accounts, Livret A and LDDS, for each cycle that has ended (the current cycle is still moving, so it is not checked here)
   function reconCard(cols) {
@@ -242,9 +263,9 @@
     const booked = (S.overrides && S.overrides.recon) || {}; const nb = Object.values(booked).reduce((n, x) => n + Object.keys(x || {}).length, 0);
     const last = cols.filter((c) => c.kind === 'A').pop();
     const ci = cols.findIndex((c) => c.kind === 'C'); const soFar = ci > 0 ? reconSoFar(cols[ci], cols[ci - 1].key) : '';
-    return `<section class="card" id="w-recon"><div class="card-h"><h2>Reconcile</h2><span class="muted sm">At each cycle end, against the statements</span></div>
-      ${items.length ? items.map(({ c, k, o, pk }) => reconBlock(c, k, pk, o)).join('') + `<p class="muted sm">Each account: its balance at the previous cycle end, plus its own lines, should give the statement balance at this cycle end. A gap on one account means a line is missing or wrong in its file. Book what is left as interest or an adjustment; it then rolls into every later balance. Investments reconcile by themselves (the difference is the market gain). Files uploaded during the current cycle are checked below as they come in; booking waits for the cycle end.</p>`
-        : `<p class="sm"><span class="rc-ok">${icon('check', 'sm')}</span> Every balance ties to the statements${last ? ` up to ${esc(fmtDate(C.monthRange(last.key, S.cfg.cutoff).to))}` : ''}.</p>`}
+    const past = items.map(({ c, k, o, pk }) => reconBlock(c, k, pk, o)).join('');
+    return `<section class="card" id="w-recon"><div class="card-h"><h2>Reconcile</h2>${items.length ? `<span class="sm rc-bad-t">${items.length} to fix</span>` : ''}</div>
+      ${past || `<p class="sm"><span class="rc-ok">${icon('check', 'sm')}</span> Every balance ties to the statements${last ? ` up to ${esc(fmtDate(C.monthRange(last.key, S.cfg.cutoff).to))}` : ''}.</p>`}
       ${soFar}
       ${nb ? `<p class="sm"><button type="button" class="btn-ghost" data-act="w-unbook">Clear ${nb} booked adjustment${nb > 1 ? 's' : ''}</button></p>` : ''}</section>`;
   }
@@ -273,7 +294,7 @@
       if (lab.has(i)) g += `<text class="axis" x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(c.h.replace(/[ABC]$/, ''))}</text>`;
       if (i === pts.length - 1) { let a2 = 0; FC_GRP.forEach(([k, l]) => { const gv = Math.max(0, gs[k] || 0); if (y(a2) - y(a2 + gv) >= 9) g += `<text class="axis" x="${(x0 + w + 4).toFixed(1)}" y="${(y(a2 + gv / 2) + 4).toFixed(1)}">${esc(l.split(' ')[0])}</text>`; a2 += gv; }); } });
     const rp = pts.map((c, i) => (c.real != null ? `${(m.l + i * bw + bw / 2).toFixed(1)},${y(c.real).toFixed(1)}` : null)).filter(Boolean); if (rp.length > 1) g += `<polyline class="w-real" points="${rp.join(' ')}"/>`;
-    el.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Total wealth by cycle and year end">${g}</svg><p class="muted sm ot-key">Solid: actual, rolled forward and reconciled. Faded: some balances only rolled, no statement yet. Hatched: today. Light: forecast, with the P10–P90 range. Dashed: forecast in today's money.</p>`;
+    el.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Total wealth by cycle and year end">${g}</svg><p class="muted sm ot-key">Solid: actual. Faded: estimated. Hatched: today. Light: forecast (P10–P90). Dashed: today’s money.</p>`;
   }
   function paulCard() {
     const p = D.paul; if (!p) return ''; const th = tmThis(); const ks = D.complete.filter((k) => k >= MONTH_START).concat([th]);
@@ -310,12 +331,12 @@
       const i0 = Math.abs(act[first].b[k] || 0) >= 0.5 || moved < 0 ? first : moved - 1; if (moved < 0 && Math.abs(act[first].b[k] || 0) < 0.5) return null; const now = act[act.length - 1]; const start = act[i0].b[k];
       const paid = C.sum(act.slice(i0 + 1), (c) => (c.paid ? c.paid[k] || 0 : 0)); const val = now.b[k]; if (val == null) return null; const gain = val - start - paid; const base = start + paid;
       return `<tr><th scope="row" class="tm-l">${esc(l)} <span class="muted sm">since ${esc(act[i0].h)}</span></th><td class="num">${tmNum(start)}</td><td class="num">${tmNum(paid)}</td><td class="num">${tmNum(val, true)}</td><td class="num">${tmNum(gain, true)}</td><td class="num">${base > 0.5 ? ((gain / base) * 100).toFixed(1) + '%' : '<span class="muted">–</span>'}</td></tr>`; }).filter(Boolean).join('');
-    const soT = so ? `<div class="tm-w"><table class="tm-t ot-t w-so"><thead><tr><th class="tm-l">Since the start</th><th class="num">Start</th><th class="num">Paid in</th><th class="num">Value today</th><th class="num">Gain</th><th class="num">On money in</th></tr></thead><tbody>${so}</tbody></table></div><p class="muted sm">The value is the one you type at each cycle end; what was paid in after it is added until the next one. Buy fees and bonuses inside the account count in the gain. A cycle with no value typed shows no gain.</p>` : '';
+    const soT = so ? `<div class="tm-w"><table class="tm-t ot-t w-so"><thead><tr><th class="tm-l">Since the start</th><th class="num">Start</th><th class="num">Paid in</th><th class="num">Value today</th><th class="num">Gain</th><th class="num">On money in</th></tr></thead><tbody>${so}</tbody></table></div>` : '';
     rr.push(['Total', 'h'], ['Paid in', (c) => (c.paid ? C.sum(WG, ([k]) => c.paid[k] || 0) : null), 'tot'], ['Gain', (c) => (c.gain ? c.gain.total : null), 'tot']);
     return `<section class="card w-tot"><div class="card-h"><h2>Net worth</h2></div>
         <div class="w-hero"><div class="w-fig"><span class="w-lbl">As of ${esc(fmtDate(D.today))}, EUR</span><b class="w-big">${tmNum(nw, true)}</b></div></div>
         ${liq}</section>
-      <section class="card"><div class="card-h"><h2>By account</h2><span class="muted sm">Actual, today, then year ends</span></div><div class="chart-w" id="w-chart"></div>${wTable(cols, rows)}</section>
+      <section class="card"><div class="card-h"><h2>By account</h2></div><div class="chart-w" id="w-chart"></div>${wTable(cols, rows)}</section>
       <section class="card"><details class="w-ret" data-k="w-ret"${ui.dOpen['w-ret'] ? ' open' : ''}><summary class="card-h"><h2>Returns</h2><span class="muted sm">Previous balance + paid in + gain = balance</span></summary>${soT}${wTable(cols, rr)}</details></section>
       ${goalsCard()}
       ${reconCard(cols)}

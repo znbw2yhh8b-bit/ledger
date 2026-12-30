@@ -265,7 +265,6 @@
   const ACCT_ROWS = BASE_ROWS.slice(); // where money left over can go: the known accounts, then every other asset you added (Gold, Other cash...)
   const extraKeys = (accounts) => (accounts || []).filter((a) => a.tier !== 'cash' && a.tier !== 'receivable' && a.key !== 'dep' && !BASE_ROWS.includes(a.key)).map((a) => a.key);
   function setRows(accounts) { const ex = extraKeys(accounts); if (ACCT_ROWS.length === BASE_ROWS.length + ex.length && ex.every((k, i) => ACCT_ROWS[BASE_ROWS.length + i] === k)) return; ACCT_ROWS.length = 0; ACCT_ROWS.push(...BASE_ROWS, ...ex); }
-  const HOLD = ['dep']; // held, never grows or receives: the rent deposit and any account the forecast does not know
   const BIDS = C.BUCKET6.map((b) => b[0]);
   const FC_YEARS = 5;
   const zeroA = () => { const o = {}; ACCT_ROWS.forEach((k) => { o[k] = 0; }); return o; };

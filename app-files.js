@@ -195,7 +195,6 @@
   //   model (settings, accounts and balances, assumptions, savings order, goals, Paul, pay), rules, overrides, snapshots (balances at each close),
   //   tax (kept for history), stmts (one record per imported bank file, with its lines), live (Apple Pay and quick entries)
   const BK_SCHEMA = 1;
-  const BK_KEYS = ['model', 'rules', 'overrides', 'snapshots', 'tax', 'stmts', 'live'];
   function backupData() { return { app: 'ledger', schemaVersion: BK_SCHEMA, exportedAt: new Date().toISOString(), model: S.cfg, rules: S.rules, overrides: S.overrides, snapshots: S.snapshots, tax: S.tax || {}, stmts: S.stmts, live: S.live || {} }; }
   function backup() { S.cfg.lastExport = todayISO(); persist('model'); offerFile(`ledger-backup-${todayISO()}.json`, JSON.stringify(backupData())); }
   // a file of this app (schemaVersion 1, or the earlier "Download a backup" format) as the sections above
@@ -232,5 +231,5 @@
   }
   // ---------- boot ----------
   const h = location.hash.slice(1); if (!intake(location.hash)) { const r = resolveView(h); if (r) { ui.view = r.view; ui.sect = r.sect; } }
-  render(); connect().then(() => fxDaily());
+  render(); connect();
   window.__ledger = { get S() { return S; }, get D() { return D; }, render, get fc() { return fcRun(); } };
